@@ -63,6 +63,15 @@ export async function panggilApi(path, options = {}) {
 
 // ---------------------------------------------------------------- Produk publik
 
+export function resolveFotoUrl(url) {
+  if (!url) return ''
+  if (/^(https?:|data:|blob:)/i.test(url)) return url
+  if (url.startsWith('/api/')) {
+    return pakaiProxyDev ? url : `${API_URL}${url}`
+  }
+  return url
+}
+
 function produkDariApi(p) {
   const habis = p.availability === 'habis' || p.status === 'HABIS'
   return {
@@ -86,7 +95,7 @@ function produkDariApi(p) {
         }))
       : [],
     deskripsi: p.deskripsi || undefined,
-    image: p.foto_url || p.gambar_url || undefined,
+    image: resolveFotoUrl(p.foto_url || p.gambar_url) || undefined,
     lama_po_hari: p.lama_po_hari,
     id_produk_sumber: p.id_produk_sumber,
   }
@@ -200,6 +209,28 @@ export function ambilProdukAdminApi(token, signal) {
 
 export function tambahProdukAdminApi(token, payload) {
   return panggilApi('/api/admin/products', { method: 'POST', token, body: payload })
+}
+
+export async function uploadFotoProdukAdminApi(token, blob) {
+  if (!API_URL) throw new Error('VITE_API_URL belum diisi di .env')
+  const baseUrl = pakaiProxyDev ? '' : API_URL
+  const res = await fetch(`${baseUrl}/api/admin/products/upload`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': blob.type || 'application/octet-stream',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: blob,
+  })
+  const json = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (res.status === 401 && token && onAdminUnauthorized) onAdminUnauthorized()
+    const err = new Error(json?.message ?? `Gagal mengunggah foto (${res.status})`)
+    err.status = res.status
+    throw err
+  }
+  return json?.data ?? json
 }
 
 export function ubahProdukAdminApi(token, idProduk, payload) {

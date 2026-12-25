@@ -1,5 +1,6 @@
 import { daftarProduk } from './produk'
 import { bangunRiwayat, tambahWaktu } from '../utils/adapterPesanan'
+import { resolveFotoUrl } from '../utils/api'
 
 // ===== Label & warna status (mengikuti enum di class diagram) =====
 export const STATUS_PESANAN_LABEL = {
@@ -62,7 +63,7 @@ export function produkAwal() {
 
 // Foto: pakai URL buatan admin kalau ada, kalau tidak pakai foto bawaan katalog
 export function fotoProduk(produk) {
-  if (produk.foto_url) return produk.foto_url
+  if (produk.foto_url) return resolveFotoUrl(produk.foto_url)
   return daftarProduk.find((p) => p.slug === produk.slug)?.image ?? ''
 }
 

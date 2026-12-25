@@ -1,11 +1,77 @@
-import { useState } from 'react'
-import { Plus, Pencil, Trash2, Link2, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Plus, Pencil, Trash2, Link2, X, Upload, Image as ImageIcon } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
+import { useAdminAuth } from '../../context/AdminAuthContext'
 import { fotoProduk, STOK_MENIPIS_KG } from '../../data/adminData'
+import { pakaiApi, resolveFotoUrl, uploadFotoProdukAdminApi } from '../../utils/api'
 import { rupiah } from '../../utils/format'
 import {
   JudulHalaman, Kartu, Lencana, Tombol, Isian, Modal, Kosong, WadahTabel, inputAdmin, th, td,
 } from '../../components/Admin/ui'
+
+const MAX_UPLOAD_BYTES = 3 * 1024 * 1024
+const TARGET_COMPRESS_BYTES = Math.floor(2.8 * 1024 * 1024)
+const DIRECT_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+function formatUkuran(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function muatGambar(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      resolve(img)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('File bukan gambar yang valid.'))
+    }
+    img.src = url
+  })
+}
+
+function canvasKeBlob(canvas, type, quality) {
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), type, quality))
+}
+
+async function kompresGambarJikaPerlu(file) {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Pilih file gambar (JPG, PNG, atau WebP).')
+  }
+  if (file.size <= MAX_UPLOAD_BYTES && DIRECT_MIMES.has(file.type)) {
+    return { blob: file, dikompres: false, ukuranAwal: file.size, ukuranAkhir: file.size }
+  }
+
+  const img = await muatGambar(file)
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  const maxDimensi = [1600, 1200, 900]
+  const kualitasList = [0.84, 0.7, 0.56, 0.42]
+
+  for (const batas of maxDimensi) {
+    const skala = Math.min(1, batas / Math.max(img.naturalWidth || 1, img.naturalHeight || 1))
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * skala))
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * skala))
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+
+    for (const q of kualitasList) {
+      let blob = await canvasKeBlob(canvas, 'image/webp', q)
+      if (!blob || !DIRECT_MIMES.has(blob.type)) {
+        blob = await canvasKeBlob(canvas, 'image/jpeg', q)
+      }
+      if (blob && blob.size <= TARGET_COMPRESS_BYTES) {
+        return { blob, dikompres: true, ukuranAwal: file.size, ukuranAkhir: blob.size }
+      }
+    }
+  }
+  throw new Error('Foto terlalu besar untuk dikompres di bawah 3 MB. Pilih gambar dengan resolusi lebih kecil.')
+}
 
 const KOSONG = {
   nama: '', kategori: 'fresh', varian: 'SEGAR', harga_per_kg: '', foto_url: '', deskripsi: '',
@@ -42,12 +108,43 @@ function StokInput({ nilai, onSimpan }) {
   )
 }
 
-function FormProduk({ awal, produkSegar, onSimpan, onTutup }) {
+function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
   const [f, setF] = useState({ ...awal, paket_harga: awal.paket_harga ?? [] })
   const [galat, setGalat] = useState('')
+  const [mengunggah, setMengunggah] = useState(false)
+  const [infoUpload, setInfoUpload] = useState('')
+  const [tampilUrl, setTampilUrl] = useState(false)
+  const fileRef = useRef(null)
   const marinasi = f.varian === 'MARINASI'
 
   const ubah = (e) => setF({ ...f, [e.target.name]: e.target.value })
+
+  async function pilihFoto(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!pakaiApi) {
+      setGalat('Server backend belum terkonfigurasi untuk upload foto.')
+      return
+    }
+    setGalat('')
+    setInfoUpload('')
+    setMengunggah(true)
+    try {
+      const hasilKompres = await kompresGambarJikaPerlu(file)
+      const uploaded = await uploadFotoProdukAdminApi(adminToken, hasilKompres.blob)
+      setF((lama) => ({ ...lama, foto_url: uploaded.foto_url }))
+      setInfoUpload(
+        hasilKompres.dikompres
+          ? `Foto otomatis dikompres (${formatUkuran(hasilKompres.ukuranAwal)} → ${formatUkuran(hasilKompres.ukuranAkhir)}) & berhasil diunggah.`
+          : `Foto berhasil diunggah (${formatUkuran(hasilKompres.ukuranAkhir)}).`
+      )
+    } catch (err) {
+      setGalat(err.message || 'Gagal mengunggah foto produk.')
+    } finally {
+      setMengunggah(false)
+    }
+  }
 
   function tambahPaket() {
     setF({
@@ -191,16 +288,89 @@ function FormProduk({ awal, produkSegar, onSimpan, onTutup }) {
         )}
       </div>
 
-      <Isian label="URL Foto" bantuan="Kosongkan untuk memakai foto bawaan katalog.">
-        <input name="foto_url" value={f.foto_url} onChange={ubah} className={inputAdmin} placeholder="https://..." />
-      </Isian>
+      <div className="rounded-xl border border-zumthor p-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-jakarta text-xs font-bold text-zodiac">Foto Produk</span>
+          <button
+            type="button"
+            onClick={() => setTampilUrl((v) => !v)}
+            className="cursor-pointer font-inter text-[11px] font-semibold text-pelorous hover:underline"
+          >
+            {tampilUrl ? 'Sembunyikan URL' : 'Atau pakai URL'}
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zumthor bg-zumthor/50">
+            {f.foto_url ? (
+              <img
+                src={resolveFotoUrl(f.foto_url)}
+                alt="Preview produk"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <ImageIcon size={24} className="text-mako/40" />
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-2">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/*"
+              onChange={pilihFoto}
+              className="hidden"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={mengunggah}
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-zodiac px-3 py-2 font-jakarta text-xs font-bold text-white transition hover:brightness-125 disabled:cursor-wait disabled:opacity-60"
+              >
+                <Upload size={13} />
+                {mengunggah ? 'Mengompres & mengunggah...' : f.foto_url ? 'Ganti Foto' : 'Pilih Foto dari Perangkat'}
+              </button>
+              {f.foto_url && !mengunggah && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setF((lama) => ({ ...lama, foto_url: '' }))
+                    setInfoUpload('')
+                  }}
+                  className="cursor-pointer rounded-lg px-2.5 py-2 font-jakarta text-xs font-semibold text-thunderbird hover:bg-thunderbird/10"
+                >
+                  Hapus Foto
+                </button>
+              )}
+            </div>
+            <p className="font-inter text-[11px] text-mako">
+              JPG, PNG, atau WebP. Foto di atas 3 MB otomatis dikompres sebelum diunggah.
+            </p>
+            {infoUpload && (
+              <p className="font-inter text-[11px] font-semibold text-chateau">{infoUpload}</p>
+            )}
+          </div>
+        </div>
+
+        {tampilUrl && (
+          <div className="mt-3 border-t border-zumthor pt-3">
+            <Isian label="URL Foto Manual" bantuan="Kosongkan untuk memakai foto bawaan katalog.">
+              <input name="foto_url" value={f.foto_url} onChange={ubah} className={inputAdmin} placeholder="https://..." />
+            </Isian>
+          </div>
+        )}
+      </div>
+
       <Isian label="Deskripsi">
         <textarea name="deskripsi" value={f.deskripsi} onChange={ubah} rows={3} className={inputAdmin} />
       </Isian>
 
       <div className="flex justify-end gap-2 pt-2">
         <Tombol varian="garis" onClick={onTutup}>Batal</Tombol>
-        <Tombol type="submit">Simpan Produk</Tombol>
+        <Tombol type="submit" disabled={mengunggah}>
+          {mengunggah ? 'Menunggu upload...' : 'Simpan Produk'}
+        </Tombol>
       </div>
     </form>
   )
@@ -208,6 +378,7 @@ function FormProduk({ awal, produkSegar, onSimpan, onTutup }) {
 
 export default function KelolaProduk() {
   const { produk, stokTersedia, simpanProduk, hapusProduk, ubahStatusProduk, ubahStok } = useAdmin()
+  const { token: adminToken } = useAdminAuth()
   const [form, setForm] = useState(null)
   const [pesan, setPesan] = useState('')
 
@@ -321,6 +492,7 @@ export default function KelolaProduk() {
           <FormProduk
             awal={form}
             produkSegar={produkSegar.filter((p) => p.id_produk !== form.id_produk)}
+            adminToken={adminToken}
             onSimpan={async (data) => {
               const hasil = await simpanProduk(data)
               if (hasil && !hasil.ok) {
