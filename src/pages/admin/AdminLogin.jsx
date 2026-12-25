@@ -62,7 +62,6 @@ export default function AdminLogin() {
         <button type="submit" disabled={proses} className={tombolUtama}>
           {proses ? 'Memeriksa...' : 'Masuk'}
         </button>
-        <p className="text-center font-inter text-[11px] text-mako/70">Akun contoh: admin / admin123</p>
       </form>
     </AuthKartu>
   )

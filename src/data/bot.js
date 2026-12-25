@@ -1,6 +1,5 @@
-import { daftarProduk } from './produk'
+import { daftarProduk as produkDefault } from './produk'
 import { rupiah } from '../utils/format'
-import { BATAS_GRATIS_KM, BATAS_BERAT_MOTOR, TARIF_MOTOR, TARIF_MOBIL } from './pengiriman'
 
 export const menuBot = [
   { no: 1, label: 'Produk & Harga', emoji: '🐟' },
@@ -12,21 +11,18 @@ export const menuBot = [
   { no: 7, label: 'Minta Dihubungi Admin', emoji: '💬' },
 ]
 
-// Pesan pertama saat panel dibuka
 export const pesanAwal = {
   teks: 'Halo! 👋 Selamat datang di Ratna Farm. Saya asisten otomatis.\n\nBalas dengan angka (atau ketuk menu) kapan saja untuk mendapatkan informasi:',
   menu: true,
 }
 
-// Jawaban untuk tiap nomor menu. Dibuat lewat fungsi supaya data produk dan
-// ongkir selalu mengikuti file data yang sebenarnya.
-function jawaban(no) {
+function jawaban(no, daftarProduk) {
   switch (no) {
     case 1: {
       const daftar = daftarProduk
         .map((p) =>
           p.status === 'tersedia'
-            ? `• ${p.nama}: ${rupiah(p.harga)} ${p.satuan}`
+            ? `• ${p.nama}: ${rupiah(p.harga)} ${p.satuan || '/ kg'}`
             : `• ${p.nama}: stok sedang habis`,
         )
         .join('\n')
@@ -37,7 +33,7 @@ function jawaban(no) {
         tindakLanjut: true,
       }
     }
-      case 2:
+    case 2:
       return {
         teks: `Cara memesan:\n1. Pilih produk di katalog, tentukan berat, lalu tambahkan ke keranjang.\n2. Isi data penerima di halaman checkout (tanpa registrasi akun), lalu tekan Buat Pesanan.\n3. Bayar lewat QRIS. Status pembayaran terverifikasi otomatis.`,
         tautan: [{ label: 'Mulai Pesan', to: '/produk' }],
@@ -46,13 +42,13 @@ function jawaban(no) {
       }
     case 3:
       return {
-        teks: `Pengiriman & jadwal panen:\n• Diantar (khusus Jabodetabek): ongkos kirim dihitung dari jarak. Di bawah ${BATAS_GRATIS_KM} km gratis. Mulai ${BATAS_GRATIS_KM} km: berat sampai ${BATAS_BERAT_MOTOR} kg ${rupiah(TARIF_MOTOR)} per km (motor), di atas ${BATAS_BERAT_MOTOR} kg ${rupiah(TARIF_MOBIL)} per km (mobil).\n• Ambil sendiri di kolam: gratis (Sentra Agribisnis Terpadu).\n• Jadwal panen: Pagi 07:00 - 09:00 WIB dan Siang 14:00 - 16:00 WIB.`,
+        teks: `Pengiriman & jadwal panen:\n• Diantar (khusus Jabodetabek): ongkos kirim dihitung otomatis berdasarkan jarak dan berat saat checkout.\n• Ambil sendiri di kolam: gratis (Sentra Agribisnis Terpadu).\n• Jadwal panen: Pagi 07:00 - 09:00 WIB dan Siang 14:00 - 16:00 WIB.`,
         topik: 'Pengiriman & Jadwal Panen',
         tindakLanjut: true,
       }
     case 4:
       return {
-        teks: `Untuk melacak pesanan, masukkan kode pesanan Anda (contoh: #RF-88921) di halaman Lacak Pesanan. Anda bisa melihat status persiapan panen, penimbangan, dan kurir berpendingin.`,
+        teks: `Untuk melacak pesanan, masukkan kode pesanan Anda di halaman Lacak Pesanan. Anda bisa melihat status persiapan panen, penimbangan, dan kurir berpendingin.`,
         tautan: [{ label: 'Buka Lacak Pesanan', to: '/lacak-pesanan' }],
         topik: 'Lacak Pesanan',
         tindakLanjut: true,
@@ -72,13 +68,10 @@ function jawaban(no) {
         tindakLanjut: true,
       }
     default:
-      // Menu 7: calon mitra minta dihubungi admin -> diteruskan ke admin
-      return { teruskan: 'minta' }
+      return { teruskan: 'MINTA_DIHUBUNGI' }
   }
 }
 
-// Kata kunci per menu. Urutannya penting: yang lebih khusus ditaruh di atas
-// (mis. "lacak pesanan" harus ke menu 4, bukan menu 2 karena ada kata "pesan").
 const kataKunci = [
   [4, ['lacak', 'status', 'resi', 'kode pesanan']],
   [7, ['admin', 'whatsapp', 'wa', 'cs', 'operator', 'manusia']],
@@ -90,21 +83,16 @@ const kataKunci = [
 ]
 const salam = ['halo', 'hai', 'hi', 'hello', 'menu', 'mulai', 'selamat', 'p']
 
-// Kata pendek (maks. 3 huruf) harus cocok sebagai kata utuh, supaya "wa"
-// tidak ikut cocok di dalam kata seperti "kawan".
 function cocok(teks, kata) {
   if (kata.length <= 3) return teks.split(/[^a-z0-9]+/).includes(kata)
   return teks.includes(kata)
 }
 
-// Pertanyaan kemitraan yang detail (modal, syarat, kontrak, dll.) belum ada jawabannya
-// di bot, jadi diteruskan ke admin, bukan dijawab dengan info umum kemitraan.
 const kataDetailMitra = [
   'modal', 'biaya', 'syarat', 'kontrak', 'investasi', 'bagi hasil', 'keuntungan',
   'untung', 'bep', 'survei', 'survey', 'perjanjian', 'legal',
 ]
 
-// ---- Pesan-pesan alur "teruskan ke admin" ----
 export const pesanLagi = {
   teks: 'Silakan tulis pertanyaan Anda, atau pilih menu:',
   menu: true,
@@ -114,10 +102,9 @@ export const pesanSelesai = {
   teks: 'Terima kasih sudah menghubungi Ratna Farm 🙏\nKetik apa saja kapan pun Anda ingin bertanya lagi.',
 }
 
-// alasan: 'tidak-terjawab' | 'minta'
 export function pesanTeruskan(alasan) {
   const pembuka =
-    alasan === 'minta'
+    alasan === 'MINTA_DIHUBUNGI'
       ? 'Baik, permintaan Anda akan diteruskan ke admin Ratna Farm.'
       : 'Maaf, pertanyaan ini belum bisa saya jawab otomatis. Pertanyaan Anda akan diteruskan ke admin Ratna Farm.'
   return {
@@ -138,37 +125,36 @@ export const pesanBatal = {
   menu: true,
 }
 
-export function pesanTerkirim({ nama, whatsapp, pertanyaan }) {
+export function pesanTerkirim({ nama, whatsapp, pertanyaan, waTerkirim }) {
+  const infoWa = waTerkirim
+    ? 'Bot kami sudah mengirim pesan sapaan ke WhatsApp Anda — silakan cek WA untuk lanjut ngobrol langsung dengan admin.'
+    : 'Admin akan menghubungi Anda lewat WhatsApp untuk melanjutkan pembicaraan.'
   return {
-    teks: `✅ Pertanyaan Anda sudah diteruskan ke admin Ratna Farm.\n\nRingkasan:\n• Nama: ${nama}\n• WhatsApp: ${whatsapp}\n• Pertanyaan: ${pertanyaan}\n\nAdmin akan menghubungi Anda lewat WhatsApp untuk melanjutkan pembicaraan.`,
+    teks: `✅ Permintaan Anda sudah diteruskan ke admin Ratna Farm.\n\nRingkasan:\n• Nama: ${nama}\n• WhatsApp: ${whatsapp}\n• Topik: ${pertanyaan}\n\n${infoWa}`,
     tindakLanjut: 'tanpa-admin',
   }
 }
 
-// Menerima teks dari pengguna, mengembalikan isi pesan balasan bot.
-// { teruskan: 'tidak-terjawab' | 'minta' } berarti pertanyaan harus diteruskan ke admin.
-// Nanti, kalau bot dihubungkan ke backend, cukup fungsi ini yang diganti.
-export function balasBot(masukan) {
+export function balasBot(masukan, daftarProduk = produkDefault) {
   const teks = masukan.toLowerCase().trim()
 
   const angka = teks.match(/^([1-7])[.)]?$/)
-  if (angka) return jawaban(Number(angka[1]))
+  if (angka) return jawaban(Number(angka[1]), daftarProduk)
 
-  // Pertanyaan detail seputar kemitraan -> admin
   const soalMitra = ['mitra', 'kemitraan', 'grosir', 'resto', 'katering', 'agen'].some((k) => cocok(teks, k))
-  if (soalMitra && kataDetailMitra.some((k) => cocok(teks, k))) return { teruskan: 'tidak-terjawab' }
+  if (soalMitra && kataDetailMitra.some((k) => cocok(teks, k))) {
+    return { teruskan: 'TIDAK_TERJAWAB' }
+  }
 
   for (const [no, kata] of kataKunci) {
-    if (kata.some((k) => cocok(teks, k))) return jawaban(no)
+    if (kata.some((k) => cocok(teks, k))) return jawaban(no, daftarProduk)
   }
 
   if (salam.some((k) => cocok(teks, k))) return pesanAwal
 
-  // Ucapan terima kasih / penutup tidak perlu diteruskan ke admin
   if (['terima kasih', 'makasih', 'thanks', 'thank you', 'oke', 'ok', 'sip', 'siap'].some((k) => cocok(teks, k))) {
     return pesanSelesai
   }
 
-  // Tidak ada jawaban yang cocok -> diteruskan ke admin
-  return { teruskan: 'tidak-terjawab' }
+  return { teruskan: 'TIDAK_TERJAWAB' }
 }

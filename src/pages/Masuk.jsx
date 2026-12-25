@@ -7,12 +7,13 @@ import Field, { inputClass } from '../components/Checkout/Field'
 export default function Masuk() {
   const { pengguna, masuk } = useAuth()
   const lokasi = useLocation()
-  const tujuan = lokasi.state?.dari ?? '/' // kembali ke halaman asal setelah masuk
+  const tujuan = lokasi.state?.dari ?? '/'
   const baruDaftar = lokasi.state?.baruDaftar ?? false
+  const baruReset = lokasi.state?.baruReset ?? false
   const [form, setForm] = useState({ email: lokasi.state?.email ?? '', password: '' })
   const [galat, setGalat] = useState('')
+  const [proses, setProses] = useState(false)
 
-  // Sudah login: tidak perlu melihat halaman ini
   if (pengguna) return <Navigate to={tujuan} replace />
 
   function ubah(e) {
@@ -20,16 +21,19 @@ export default function Masuk() {
     setGalat('')
   }
 
-  function kirim(e) {
+  async function kirim(e) {
     e.preventDefault()
-    const hasil = masuk(form.email, form.password)
+    if (proses) return
+    setProses(true)
+    const hasil = await masuk(form.email, form.password)
+    setProses(false)
     if (!hasil.ok) setGalat(hasil.galat)
   }
 
   return (
     <div className="bg-zumthor px-4 py-14 md:px-8">
       <div className="mx-auto max-w-md rounded-3xl bg-white p-6 shadow-xl md:p-8">
-            <div className="text-center">
+        <div className="text-center">
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-zodiac text-white shadow-lg">
             <LogIn size={24} />
           </span>
@@ -39,10 +43,17 @@ export default function Masuk() {
           </p>
         </div>
 
-            {baruDaftar && (
+        {baruDaftar && (
           <p className="mt-5 flex items-center gap-2 rounded-xl bg-chateau/10 px-3 py-2.5 font-inter text-xs font-semibold text-chateau">
             <CircleCheck size={15} className="shrink-0" />
             Pendaftaran berhasil. Silakan masuk dengan akun baru Anda.
+          </p>
+        )}
+
+        {baruReset && (
+          <p className="mt-5 flex items-center gap-2 rounded-xl bg-chateau/10 px-3 py-2.5 font-inter text-xs font-semibold text-chateau">
+            <CircleCheck size={15} className="shrink-0" />
+            Password berhasil diperbarui. Silakan masuk dengan password baru Anda.
           </p>
         )}
 
@@ -70,6 +81,15 @@ export default function Masuk() {
               placeholder="Password Anda"
               className={inputClass}
             />
+            <span className="mt-1.5 flex justify-end">
+              <Link
+                to="/lupa-password"
+                state={{ ...lokasi.state, email: form.email }}
+                className="font-inter text-[11px] font-semibold text-pelorous hover:underline"
+              >
+                Lupa password?
+              </Link>
+            </span>
           </Field>
 
           {galat && (
@@ -81,13 +101,14 @@ export default function Masuk() {
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-zodiac px-4 py-3 font-jakarta text-xs font-bold text-white hover:brightness-125"
+            disabled={proses}
+            className="w-full rounded-xl bg-zodiac px-4 py-3 font-jakarta text-xs font-bold text-white hover:brightness-125 disabled:opacity-60"
           >
-            Masuk
+            {proses ? 'Memeriksa...' : 'Masuk'}
           </button>
         </form>
 
-            <p className="mt-6 border-t border-zumthor pt-5 text-center font-inter text-xs text-mako">
+        <p className="mt-6 border-t border-zumthor pt-5 text-center font-inter text-xs text-mako">
           Belum punya akun?{' '}
           <Link to="/daftar" state={lokasi.state} className="font-bold text-pelorous hover:underline">
             Daftar Sekarang
@@ -97,11 +118,6 @@ export default function Masuk() {
           <Link to="/produk" className="font-semibold text-zodiac hover:underline">
             Lanjut belanja tanpa login
           </Link>
-        </p>
-
-        {/* Akun demo: hapus baris ini saat backend terhubung */}
-        <p className="mt-4 text-center font-inter text-[11px] text-mako">
-          Akun contoh: user1@gmail.com / user12345
         </p>
       </div>
     </div>

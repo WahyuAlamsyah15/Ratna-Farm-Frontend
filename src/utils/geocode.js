@@ -1,85 +1,199 @@
-// Pencarian alamat menjadi titik koordinat memakai OpenStreetMap (Nominatim).
-// Gratis, tanpa kunci, tapi hanya untuk pemakaian ringan (maks. sekitar 1 permintaan per detik).
-const URL_CARI = 'https://nominatim.openstreetmap.org/search'
-const URL_BALIK = 'https://nominatim.openstreetmap.org/reverse'
+import { config } from '../config'
 
-// Membuang nomor rumah, RT/RW, blok, teks dalam kurung. "Jl."/"Jln." diubah jadi "Jalan".
-function sederhanakan(teks) {
-  return teks
-    .replace(/\bjln?\.?\s+/gi, 'Jalan ')
-    .replace(/\(.*?\)/g, ' ')
-    .replace(/\b(rt|rw)\.?\s*\d+/gi, ' ')
-    .replace(/\b(no|nomor)\.?\s*\d+\w*/gi, ' ')
-    .replace(/\bblok\s*\w+/gi, ' ')
-    .replace(/\s\/\s/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/(\s*,\s*)+/g, ', ')
-    .replace(/^,\s*|,\s*$/g, '')
-    .trim()
+const JABODETABEK_BBOX = '106.3,-6.85,107.25,-5.95'
+
+function defaultProximity() {
+  return Number.isFinite(config.farmLng) && Number.isFinite(config.farmLat)
+    ? `${config.farmLng},${config.farmLat}`
+    : '106.96,-6.29'
 }
 
-async function cari(q, signal) {
+function parseMapboxV6(f, fallback = '') {
+  const props = f?.properties ?? {}
+  const ctx = props.context ?? {}
+  const coords = f?.geometry?.coordinates ?? [
+    props.coordinates?.longitude,
+    props.coordinates?.latitude,
+  ]
+  const lng = Number(coords?.[0])
+  const lat = Number(coords?.[1])
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+
+  const kodePosRaw = String(ctx.postcode?.name ?? '').trim()
+  const kodePos = /^\d{5}$/.test(kodePosRaw) ? kodePosRaw : ''
+  const kota =
+    ctx.place?.name || ctx.district?.name || ctx.region?.name || ''
+  const judul =
+    props.name || ctx.address?.name || ctx.street?.name || fallback
+  const sub =
+    props.place_formatted ||
+    [ctx.locality?.name, kota, kodePos].filter(Boolean).join(', ')
+  const nama =
+    props.full_address || [judul, sub].filter(Boolean).join(', ') || judul
+
+  const jalan = ctx.address?.name || ctx.street?.name || props.name || ''
+  const area = [ctx.neighborhood?.name, ctx.locality?.name].filter(Boolean)
+  const unik = [...new Set([jalan, ...area].filter(Boolean))]
+  const alamat = unik.length > 0 ? unik.join(', ') : nama
+
+  return {
+    id: String(f.id || `${lat},${lng}`),
+    judul,
+    sub,
+    nama,
+    alamat,
+    kota,
+    kodePos,
+    lat,
+    lng,
+  }
+}
+
+function parseNominatim(h, fallback = '') {
+  const a = h?.address ?? {}
+  const lat = Number(h?.lat)
+  const lng = Number(h?.lon)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+
+  const kodePosRaw = String(a.postcode ?? '').trim()
+  const kodePos = /^\d{5}$/.test(kodePosRaw) ? kodePosRaw : ''
+  const kota =
+    a.city || a.town || a.municipality || a.county || a.state_district || ''
+  const jalan = a.road
+    ? a.house_number
+      ? `${a.road} No. ${a.house_number}`
+      : a.road
+    : ''
+  const bagian = [
+    jalan,
+    a.neighbourhood || a.hamlet,
+    a.village || a.suburb,
+    a.city_district || a.district,
+  ].filter(Boolean)
+  const unik = [...new Set(bagian)]
+  const nama = h.display_name || fallback
+  const alamat =
+    unik.length > 0
+      ? unik.join(', ')
+      : nama.split(',').slice(0, 3).join(',').trim()
+  const judul = h.name || jalan || unik[0] || nama.split(',')[0].trim()
+  const sub =
+    [a.village || a.suburb, a.city_district || a.district, kota, kodePos]
+      .filter(Boolean)
+      .join(', ') || nama
+
+  return {
+    id: String(h.place_id || `${lat},${lng}`),
+    judul,
+    sub,
+    nama,
+    alamat,
+    kota,
+    kodePos,
+    lat,
+    lng,
+  }
+}
+
+async function saranMapboxV6(q, signal) {
+  if (!config.mapboxToken) return []
+  const params = new URLSearchParams({
+    q,
+    autocomplete: 'true',
+    country: 'id',
+    language: 'id',
+    limit: '5',
+    bbox: JABODETABEK_BBOX,
+    proximity: defaultProximity(),
+    access_token: config.mapboxToken,
+  })
+  const url = `https://api.mapbox.com/search/geocode/v6/forward?${params}`
+  const res = await fetch(url, { signal })
+  if (!res.ok) throw new Error(`Mapbox geocoding gagal (${res.status})`)
+  const json = await res.json()
+  return (json?.features ?? [])
+    .map((f) => parseMapboxV6(f, q))
+    .filter(Boolean)
+}
+
+async function saranNominatim(q, signal) {
+  if (!config.nominatimUrl) return []
   const params = new URLSearchParams({
     q,
     format: 'jsonv2',
     addressdetails: '1',
-    limit: '1',
+    limit: '5',
     countrycodes: 'id',
+    viewbox: '106.3,-5.95,107.25,-6.85',
     'accept-language': 'id',
   })
-  const res = await fetch(`${URL_CARI}?${params}`, { signal })
-  if (!res.ok) throw new Error('Pencarian alamat gagal')
+  const res = await fetch(`${config.nominatimUrl}/search?${params}`, { signal })
+  if (!res.ok) throw new Error(`Nominatim gagal (${res.status})`)
   const data = await res.json()
-  return data[0] ?? null
+  return (Array.isArray(data) ? data : [])
+    .map((h) => parseNominatim(h, q))
+    .filter(Boolean)
 }
 
-// Jeda antar-pencarian (Nominatim membatasi 1 permintaan per detik)
-function jeda(ms, signal) {
-  return new Promise((selesai, batal) => {
-    const t = setTimeout(selesai, ms)
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(t)
-        batal(new DOMException('Dibatalkan', 'AbortError'))
-      },
-      { once: true },
-    )
-  })
-}
+// Saran alamat autocomplete: coba Mapbox Geocoding v6 dulu, otomatis fallback
+// ke Nominatim bila Mapbox error atau mengembalikan 0 hasil (mis. gang/perumahan lokal).
+export async function saranAlamat(teks, signal) {
+  const q = teks.trim()
+  if (q.length < 3) return []
 
-// Mengembalikan { lat, lng, nama, kota, kodePos, perkiraan } atau null.
-// Bila jalannya tidak ketemu, dicari area-nya (kelurahan/kecamatan/kota): perkiraan = true.
-export async function cariAlamat(teks, signal) {
-  const penuh = teks.trim()
-  const ringkas = sederhanakan(penuh)
-  const bagian = ringkas.split(',').map((s) => s.trim()).filter(Boolean)
-  const tepat = [penuh, ringkas, bagian.slice(0, 2).join(', ')]
-  const area = bagian.length > 1 ? [bagian.slice(1).join(', '), bagian.slice(-2).join(', ')] : []
-  const kandidat = [...new Set([...tepat, ...area])].filter((q) => q.length >= 4)
-
-  for (let i = 0; i < kandidat.length; i++) {
-    const q = kandidat[i]
-    if (i > 0) await jeda(1100, signal)
-    const h = await cari(q, signal)
-    if (h) {
-      const a = h.address ?? {}
-      return {
-        lat: Number(h.lat),
-        lng: Number(h.lon),
-        nama: h.display_name,
-        kota: a.city || a.town || a.municipality || a.county || a.state_district || '',
-        kodePos: a.postcode || '',
-        perkiraan: !tepat.includes(q),
-      }
+  let errMapbox = null
+  if (config.mapboxToken) {
+    try {
+      const hasil = await saranMapboxV6(q, signal)
+      if (hasil.length > 0) return hasil
+    } catch (err) {
+      if (err.name === 'AbortError') throw err
+      errMapbox = err
     }
   }
-  return null
+
+  if (config.nominatimUrl) {
+    try {
+      return await saranNominatim(q, signal)
+    } catch (err) {
+      if (err.name === 'AbortError') throw err
+      throw errMapbox || err
+    }
+  }
+
+  if (errMapbox) throw errMapbox
+  return []
 }
 
+export async function cariAlamat(teks, signal) {
+  const daftar = await saranAlamat(teks, signal)
+  return daftar[0] ?? null
+}
 
-// Kebalikan dari cariAlamat: titik di peta -> { alamat, kota, kodePos } atau null.
+// Reverse geocoding: koordinat pin -> { alamat, kota, kodePos, nama }
 export async function alamatDariTitik({ lat, lng }, signal) {
+  if (config.mapboxToken) {
+    try {
+      const params = new URLSearchParams({
+        longitude: String(lng),
+        latitude: String(lat),
+        language: 'id',
+        limit: '1',
+        access_token: config.mapboxToken,
+      })
+      const url = `https://api.mapbox.com/search/geocode/v6/reverse?${params}`
+      const res = await fetch(url, { signal })
+      if (res.ok) {
+        const json = await res.json()
+        const parsed = parseMapboxV6(json?.features?.[0])
+        if (parsed) return parsed
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') throw err
+    }
+  }
+
+  if (!config.nominatimUrl) return null
   const params = new URLSearchParams({
     lat: String(lat),
     lon: String(lng),
@@ -88,26 +202,9 @@ export async function alamatDariTitik({ lat, lng }, signal) {
     zoom: '18',
     'accept-language': 'id',
   })
-  const res = await fetch(`${URL_BALIK}?${params}`, { signal })
+  const res = await fetch(`${config.nominatimUrl}/reverse?${params}`, { signal })
   if (!res.ok) throw new Error('Pembacaan alamat gagal')
   const data = await res.json()
   if (!data || data.error) return null
-
-  const a = data.address ?? {}
-  const jalan = a.road ? (a.house_number ? `${a.road} No. ${a.house_number}` : a.road) : ''
-  const bagian = [
-    jalan,
-    a.neighbourhood || a.hamlet,
-    a.village || a.suburb,
-    a.city_district || a.district,
-  ].filter(Boolean)
-  const unik = [...new Set(bagian)]
-  const alamat =
-    unik.length > 0 ? unik.join(', ') : (data.display_name ?? '').split(',').slice(0, 3).join(',').trim()
-
-  return {
-    alamat,
-    kota: a.city || a.town || a.municipality || a.county || a.state_district || '',
-    kodePos: a.postcode || '',
-  }
+  return parseNominatim(data)
 }

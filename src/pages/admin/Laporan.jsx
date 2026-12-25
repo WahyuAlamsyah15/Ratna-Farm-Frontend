@@ -1,20 +1,21 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Wallet, ShoppingBag, Receipt } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
+import { useAdminAuth } from '../../context/AdminAuthContext'
+import { ambilLaporanAdminApi, pakaiApi } from '../../utils/api'
 import { susunLaporan } from '../../utils/laporan'
 import { rupiah } from '../../utils/format'
 import { JudulHalaman, Kartu, KartuAngka, Kosong, WadahTabel, th, td } from '../../components/Admin/ui'
 
 const singkat = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)} jt` : n >= 1000 ? `${Math.round(n / 1000)} rb` : String(n))
 
-// Grafik batang + garis tren, digambar dengan SVG (tanpa library tambahan)
 function GrafikTren({ deret }) {
   const L = 640, T = 210, kiri = 44, bawah = 28, atas = 12
   const tinggi = T - bawah - atas
   const lebar = L - kiri - 8
   const maks = Math.max(...deret.map((d) => d.total), 1)
   const skala = Math.ceil(maks / 4 / 10000) * 10000 * 4 || 1
-  const langkah = lebar / deret.length
+  const langkah = lebar / Math.max(deret.length, 1)
   const y = (v) => atas + tinggi - (v / skala) * tinggi
   const titik = deret.map((d, i) => `${kiri + langkah * i + langkah / 2},${y(d.total)}`).join(' ')
 
@@ -51,9 +52,23 @@ function GrafikTren({ deret }) {
 
 export default function Laporan() {
   const { pesanan } = useAdmin()
+  const { token } = useAdminAuth()
   const [periode, setPeriode] = useState('harian')
-  const laporan = useMemo(() => susunLaporan(pesanan, periode), [pesanan, periode])
+  const [laporanServer, setLaporanServer] = useState(null)
 
+  useEffect(() => {
+    if (!pakaiApi || !token) return
+    const ctrl = new AbortController()
+    ambilLaporanAdminApi(token, periode, ctrl.signal)
+      .then((data) => setLaporanServer(data))
+      .catch((err) => {
+        if (err.name !== 'AbortError') setLaporanServer(null)
+      })
+    return () => ctrl.abort()
+  }, [token, periode])
+
+  const laporanLokal = useMemo(() => susunLaporan(pesanan, periode), [pesanan, periode])
+  const laporan = pakaiApi && laporanServer ? laporanServer : laporanLokal
   const keterangan = periode === 'harian' ? '14 hari terakhir' : '6 bulan terakhir'
 
   return (

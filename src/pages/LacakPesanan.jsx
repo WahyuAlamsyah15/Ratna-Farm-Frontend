@@ -1,23 +1,70 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, SearchX } from 'lucide-react'
 import { usePesanan } from '../context/PesananContext'
+import { ambilPesananApi, pakaiApi } from '../utils/api'
 import FormCari from '../components/Lacak/FormCari'
 import HasilPelacakan from '../components/Lacak/HasilPelacakan'
 import BantuanKendala from '../components/Lacak/BantuanKendala'
 
-// Kode contoh yang bisa diklik (sesuai data contoh di data/pesanan.js)
-const contoh = ['RF-88921', 'RF-87540', 'RF-88910']
+const CONTOH_OFFLINE = ['RF-88921', 'RF-87540', 'RF-88910']
+const KUNCI_TERAKHIR = 'ratna-farm-lacak-terakhir'
+
+function bacaTerakhir() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(KUNCI_TERAKHIR))
+    return Array.isArray(arr) ? arr.slice(0, 3) : []
+  } catch {
+    return []
+  }
+}
 
 export default function LacakPesanan() {
   const [params, setParams] = useSearchParams()
   const { cariPesanan } = usePesanan()
 
-  // Kode ada di alamat: /lacak-pesanan?kode=RF-88921
-  // Jadi link dari halaman lain (Checkout, Riwayat) bisa langsung membuka hasilnya.
   const kode = params.get('kode') ?? ''
   const [nilai, setNilai] = useState(kode ? `#${kode}` : '')
-  const pesanan = kode ? cariPesanan(kode) : null
+  const [pesananApi, setPesananApi] = useState(null)
+  const [memuat, setMemuat] = useState(false)
+  const [riwayatKode, setRiwayatKode] = useState(bacaTerakhir)
+
+  const simpanRiwayat = useCallback((k) => {
+    setRiwayatKode((lama) => {
+      const baru = [k, ...lama.filter((x) => x !== k)].slice(0, 3)
+      localStorage.setItem(KUNCI_TERAKHIR, JSON.stringify(baru))
+      return baru
+    })
+  }, [])
+
+  const muatPesanan = useCallback(
+    (signal) => {
+      if (!kode || !pakaiApi) {
+        setPesananApi(null)
+        return
+      }
+      setMemuat(true)
+      ambilPesananApi(kode, signal)
+        .then((d) => {
+          setPesananApi(d)
+          if (d?.kode) simpanRiwayat(d.kode)
+        })
+        .catch((err) => {
+          if (err.name !== 'AbortError') setPesananApi(null)
+        })
+        .finally(() => setMemuat(false))
+    },
+    [kode, simpanRiwayat],
+  )
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    muatPesanan(ctrl.signal)
+    return () => ctrl.abort()
+  }, [muatPesanan])
+
+  const pesanan = kode ? (pesananApi ?? (!pakaiApi ? cariPesanan(kode) : null)) : null
+  const daftarCepat = pakaiApi ? riwayatKode : CONTOH_OFFLINE
 
   function cari(e) {
     e.preventDefault()
@@ -49,19 +96,41 @@ export default function LacakPesanan() {
             nilai={nilai}
             onNilai={setNilai}
             onCari={cari}
-            contoh={contoh}
+            contoh={daftarCepat}
             onContoh={pakaiContoh}
+            labelContoh={pakaiApi ? 'Terakhir Dilacak:' : 'Contoh Cepat:'}
           />
         </div>
 
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          {pesanan && <HasilPelacakan pesanan={pesanan} />}
-          {kode && !pesanan && (
-            <p className="rounded-2xl bg-white p-6 font-inter text-sm text-mako shadow-sm">
-              Pesanan #{kode} tidak ditemukan. Periksa kembali kode pesanan Anda.
-            </p>
+          {memuat && (
+            <div className="animate-pulse space-y-4 rounded-2xl bg-white p-6 shadow-sm">
+              <div className="h-4 w-24 rounded bg-zumthor" />
+              <div className="h-8 w-56 rounded bg-zumthor" />
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <div className="h-14 rounded-xl bg-zumthor" />
+                <div className="h-14 rounded-xl bg-zumthor" />
+              </div>
+              <div className="h-24 rounded-xl bg-zumthor" />
+            </div>
           )}
-          {/* lg:col-start-2: bantuan tetap di kolom kanan walau kolom kiri kosong */}
+          {!memuat && pesanan && (
+            <HasilPelacakan pesanan={pesanan} onMuatUlang={() => muatPesanan()} />
+          )}
+          {!memuat && kode && !pesanan && (
+            <div className="flex items-start gap-3 rounded-2xl bg-white p-6 shadow-sm">
+              <SearchX size={20} className="mt-0.5 shrink-0 text-thunderbird" />
+              <div>
+                <p className="font-jakarta text-sm font-extrabold text-zodiac">
+                  Pesanan #{kode} tidak ditemukan
+                </p>
+                <p className="mt-1 font-inter text-xs text-mako">
+                  Periksa kembali kode pesanan Anda (pastikan tidak ada salah ketik) atau hubungi
+                  pusat bantuan di samping.
+                </p>
+              </div>
+            </div>
+          )}
           <div className="lg:col-start-2 lg:row-start-1">
             <BantuanKendala />
           </div>

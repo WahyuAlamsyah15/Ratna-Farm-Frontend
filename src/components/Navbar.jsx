@@ -4,6 +4,8 @@ import { ShoppingCart, Menu, X } from 'lucide-react'
 import logo from '../assets/logo.png'
 import MenuAkun from './MenuAkun'
 import { useAuth } from '../context/AuthContext'
+import { useKeranjang } from '../context/KeranjangContext'
+import { fmtKg } from '../utils/format'
 
 // cocok: daftar awalan alamat yang membuat menu ini menyala.
 // Menu Produk juga menyala di halaman keranjang, checkout, dan lacak pesanan.
@@ -38,7 +40,10 @@ function MenuLink({ menu, mobile, onClick }) {
 export default function Navbar() {
   const [open, setOpen] = useState(false)
   const { pengguna } = useAuth()
+  const { items } = useKeranjang()
   const menus = pengguna ? [...menuUtama, menuRiwayat] : menuUtama
+  const jumlahItem = items.length
+  const totalKg = items.reduce((sum, i) => sum + Number(i.kg || 0), 0)
 
   return (
     <header className="sticky top-0 z-50 bg-white shadow-sm">
@@ -64,10 +69,19 @@ export default function Navbar() {
         <div className="flex items-center gap-2">
           <Link
             to="/keranjang"
-            className="flex items-center gap-2 rounded-lg bg-zodiac px-3 py-2 font-jakarta text-sm font-semibold text-white"
+            title={jumlahItem > 0 ? `${jumlahItem} item (${fmtKg(totalKg)} kg) di keranjang` : 'Keranjang belanja'}
+            className="relative flex items-center gap-2 rounded-lg bg-zodiac px-3 py-2 font-jakarta text-sm font-semibold text-white transition hover:brightness-125"
           >
             <ShoppingCart size={16} />
             <span className="hidden sm:inline">Keranjang Ikan</span>
+            {jumlahItem > 0 && (
+              <span
+                aria-label={`${jumlahItem} item di keranjang`}
+                className="flex h-5 min-w-5 items-center justify-center rounded-full bg-pelorous px-1.5 font-jakarta text-[11px] font-extrabold text-white shadow-xs"
+              >
+                {jumlahItem}
+              </span>
+            )}
           </Link>
 
           <MenuAkun />

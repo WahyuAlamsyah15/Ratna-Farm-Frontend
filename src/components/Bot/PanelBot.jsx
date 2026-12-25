@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Paperclip } from 'lucide-react'
+import { ArrowLeft, SendHorizontal } from 'lucide-react'
 import logo from '../../assets/logo.png'
 import {
   menuBot, pesanAwal, balasBot, pesanLagi, pesanSelesai, pesanTeruskan,
   pesanMintaWa, pesanWaSalah, pesanBatal, pesanTerkirim,
 } from '../../data/bot'
 import { kirimAlertAdmin, rapikanNomorWa } from '../../utils/alertAdmin'
+import { kirimEskalasiBotApi, kirimPesanBotApi, pakaiApi } from '../../utils/api'
 import { useAuth } from '../../context/AuthContext'
+import { useProduk } from '../../context/ProdukContext'
 
-// Penghitung untuk memberi nomor unik pada tiap pesan (dipakai sebagai key)
 let urut = 0
 const buatPesan = (dari, isi) => ({ id: ++urut, dari, ...isi })
 
@@ -23,15 +24,12 @@ function Avatar() {
   )
 }
 
-// Tombol tindak lanjut setelah bot menjawab (sesuai diagram alur chatbot)
 const TINDAK_LANJUT = [
   { aksi: 'lagi', label: 'Ada pertanyaan lagi' },
   { aksi: 'admin', label: 'Minta dihubungi admin' },
   { aksi: 'selesai', label: 'Selesai' },
 ]
 
-// Bubble pesan bot (putih, di kiri). Bisa berisi daftar menu, tombol tautan,
-// dan tombol tindak lanjut.
 function GelembungBot({ pesan, onMenu, onTutup, onAksi }) {
   const tombolLanjut = !pesan.tindakLanjut
     ? []
@@ -106,7 +104,6 @@ function GelembungBot({ pesan, onMenu, onTutup, onAksi }) {
   )
 }
 
-// Bubble pesan pengguna (hijau lembut, di kanan)
 function GelembungUser({ pesan }) {
   return (
     <div className="flex justify-end">
@@ -117,7 +114,6 @@ function GelembungUser({ pesan }) {
   )
 }
 
-// Tiga titik "sedang mengetik"
 function Mengetik() {
   return (
     <div className="flex items-start gap-2">
@@ -140,19 +136,12 @@ export default function PanelBot({ buka, onTutup }) {
   const [teks, setTeks] = useState('')
   const [mengetik, setMengetik] = useState(false)
   const daftarRef = useRef(null)
-  const timer = useRef(null)
-  const { pengguna } = useAuth()
-  // Alur "teruskan ke admin": null, atau { tahap: 'nama' | 'wa', pertanyaan, nama }
+  const { pengguna, token: customerToken } = useAuth()
+  const { produk } = useProduk()
   const alur = useRef(null)
-  // Pertanyaan/topik terakhir yang dijawab bot, dipakai bila pengguna minta dihubungi admin
+  const idPercakapan = useRef(null)
   const pertanyaanTerakhir = useRef('')
 
-  // Bersihkan timer kalau komponen dilepas
-  useEffect(() => () => clearTimeout(timer.current), [])
-
-  // Setiap ada pesan baru (atau panel dibuka), gulir ke pesan paling bawah.
-  // requestAnimationFrame: menunggu tampilan selesai tersusun dulu,
-  // supaya tinggi daftar sudah dihitung dengan benar sebelum digulir.
   useEffect(() => {
     const el = daftarRef.current
     if (!el) return
@@ -162,21 +151,50 @@ export default function PanelBot({ buka, onTutup }) {
     return () => cancelAnimationFrame(id)
   }, [pesan, mengetik, buka])
 
-  // Pertanyaan diteruskan ke admin. Pengguna yang sudah login tidak perlu
-  // mengisi nama dan nomor WhatsApp lagi.
-  function mulaiTeruskan(alasan, pertanyaan) {
+  async function kirimAlertKeServer(data) {
+    if (pakaiApi) {
+      try {
+        const res = await kirimEskalasiBotApi(
+          {
+            id_percakapan: idPercakapan.current,
+            kanal: 'WEBSITE',
+            nama: data.nama,
+            kontak: data.whatsapp,
+            ringkasan: data.pertanyaan,
+            alasan: data.alasan,
+          },
+          customerToken,
+        )
+        return { ok: true, waTerkirim: Boolean(res?.customer_wa_notified) }
+      } catch (err) {
+        if (err?.status === 429 || err?.status === 422) {
+          return { ok: false, pesanError: err.message }
+        }
+        // Fallback lokal bila server tidak terjangkau
+      }
+    }
+    kirimAlertAdmin({
+      ...data,
+      alasan: data.alasan === 'MINTA_DIHUBUNGI' ? 'minta' : 'tidak-terjawab',
+    })
+    return { ok: true, waTerkirim: false }
+  }
+
+  async function mulaiTeruskan(alasan, pertanyaan) {
     if (pengguna) {
       const data = { nama: pengguna.nama, whatsapp: pengguna.noWhatsapp, pertanyaan, alasan }
-      kirimAlertAdmin(data)
+      const hasil = await kirimAlertKeServer(data)
       alur.current = null
-      return pesanTerkirim(data)
+      if (!hasil.ok) {
+        return { teks: hasil.pesanError || 'Gagal mengirim permintaan. Coba lagi nanti.', tindakLanjut: 'tanpa-admin' }
+      }
+      return pesanTerkirim({ ...data, waTerkirim: hasil.waTerkirim })
     }
     alur.current = { tahap: 'nama', pertanyaan, alasan }
     return pesanTeruskan(alasan)
   }
 
-  // Menentukan balasan bot untuk teks atau tombol dari pengguna
-  function tentukanBalasan(bersih, aksi) {
+  async function tentukanBalasan(bersih, aksi) {
     if (aksi === 'lagi') {
       alur.current = null
       return pesanLagi
@@ -185,9 +203,10 @@ export default function PanelBot({ buka, onTutup }) {
       alur.current = null
       return pesanSelesai
     }
-    if (aksi === 'admin') return mulaiTeruskan('minta', pertanyaanTerakhir.current || 'Minta dihubungi admin')
+    if (aksi === 'admin') {
+      return mulaiTeruskan('MINTA_DIHUBUNGI', pertanyaanTerakhir.current || 'Minta dihubungi admin')
+    }
 
-    // Sedang dalam alur "teruskan ke admin": meminta nama, lalu nomor WhatsApp
     if (alur.current) {
       if (/^(batal|menu)$/i.test(bersih)) {
         alur.current = null
@@ -199,35 +218,69 @@ export default function PanelBot({ buka, onTutup }) {
       }
       const whatsapp = rapikanNomorWa(bersih)
       if (!whatsapp) return pesanWaSalah
-      const data = { nama: alur.current.nama, whatsapp, pertanyaan: alur.current.pertanyaan, alasan: alur.current.alasan }
-      kirimAlertAdmin(data)
+      const data = {
+        nama: alur.current.nama,
+        whatsapp,
+        pertanyaan: alur.current.pertanyaan,
+        alasan: alur.current.alasan,
+      }
+      const hasil = await kirimAlertKeServer(data)
       alur.current = null
-      return pesanTerkirim(data)
+      if (!hasil.ok) {
+        return { teks: hasil.pesanError || 'Gagal mengirim permintaan. Coba lagi nanti.', tindakLanjut: 'tanpa-admin' }
+      }
+      return pesanTerkirim({ ...data, waTerkirim: hasil.waTerkirim })
     }
 
-    const hasil = balasBot(bersih)
+    const bukanMenuAngka = !/^[1-7][.)]?$/.test(bersih)
+
+    // Utamakan basis pengetahuan FAQ dinamis di BE_V2 (yang dikelola admin di /admin/faq)
+    if (pakaiApi && bukanMenuAngka) {
+      try {
+        const res = await kirimPesanBotApi(
+          { id_percakapan: idPercakapan.current, kanal: 'WEBSITE', isi: bersih },
+          customerToken,
+        )
+        if (res?.id_percakapan) idPercakapan.current = res.id_percakapan
+        if (res?.terjawab && res?.jawaban) {
+          pertanyaanTerakhir.current = res.topik || bersih
+          return {
+            teks: res.jawaban,
+            topik: res.topik || bersih,
+            tindakLanjut: true,
+          }
+        }
+      } catch (err) {
+        if (err?.status === 429) {
+          return {
+            teks: err.message || 'Terlalu banyak pesan dalam waktu singkat. Coba lagi sebentar lagi ya 🙏',
+          }
+        }
+        // Lanjut fallback aturan menu lokal bila BE gagal dijangkau
+      }
+    }
+
+    const hasil = balasBot(bersih, produk)
     if (hasil.teruskan) {
       const pertanyaan =
-        hasil.teruskan === 'minta' ? pertanyaanTerakhir.current || 'Minta dihubungi admin' : bersih
+        hasil.teruskan === 'MINTA_DIHUBUNGI'
+          ? pertanyaanTerakhir.current || 'Minta dihubungi admin'
+          : bersih
       return mulaiTeruskan(hasil.teruskan, pertanyaan)
     }
     if (hasil.topik) pertanyaanTerakhir.current = /^\d/.test(bersih) ? hasil.topik : bersih
     return hasil
   }
 
-  // aksi: tombol tindak lanjut yang diklik ('lagi' | 'admin' | 'selesai'), atau kosong
-  function kirim(isi, aksi) {
+  async function kirim(isi, aksi) {
     const bersih = isi.trim()
     if (!bersih || mengetik) return
     setPesan((lama) => [...lama, buatPesan('user', { teks: bersih })])
     setTeks('')
     setMengetik(true)
-    const balasan = tentukanBalasan(bersih, aksi)
-    // Jeda singkat supaya terasa seperti bot sedang mengetik
-    timer.current = setTimeout(() => {
-      setPesan((lama) => [...lama, buatPesan('bot', balasan)])
-      setMengetik(false)
-    }, 600)
+    const balasan = await tentukanBalasan(bersih, aksi)
+    setPesan((lama) => [...lama, buatPesan('bot', balasan)])
+    setMengetik(false)
   }
 
   function submit(e) {
@@ -236,9 +289,6 @@ export default function PanelBot({ buka, onTutup }) {
   }
 
   return (
-    // zIndex 55: di atas Navbar (50), di bawah pop-up pembayaran (60).
-    // Tinggi dibatasi 160px dari tinggi layar: 88px ruang tombol di bawah
-    // dan 72px ruang Navbar di atas, supaya panel tidak pernah tertutup Navbar.
     <div
       style={{
         position: 'fixed',
@@ -252,7 +302,6 @@ export default function PanelBot({ buka, onTutup }) {
       }}
       className="overflow-hidden rounded-3xl bg-white shadow-2xl"
     >
-      {/* Header */}
       <div className="flex shrink-0 items-center gap-3 bg-zodiac px-4 py-3 text-white">
         <button aria-label="Tutup chat" onClick={onTutup} className="hover:opacity-80">
           <ArrowLeft size={20} />
@@ -261,7 +310,6 @@ export default function PanelBot({ buka, onTutup }) {
         <p className="font-jakarta text-sm font-bold">Ratna Farm</p>
       </div>
 
-      {/* Area chat dengan latar titik-titik halus */}
       <div
         className="bg-zumthor/60"
         style={{
@@ -290,16 +338,22 @@ export default function PanelBot({ buka, onTutup }) {
           {mengetik && <Mengetik />}
         </div>
 
-        {/* Kolom ketik */}
         <form onSubmit={submit} className="shrink-0 p-3">
-          <div className="flex items-center gap-2 rounded-full bg-white px-4 py-2.5 shadow-md ring-1 ring-zumthor">
+          <div className="flex items-center gap-2 rounded-full bg-white py-1.5 pl-4 pr-1.5 shadow-md ring-1 ring-zumthor transition focus-within:ring-2 focus-within:ring-pelorous">
             <input
               value={teks}
               onChange={(e) => setTeks(e.target.value)}
-              placeholder="Ketik pesan Anda di sini"
+              placeholder="Ketik pesan Anda di sini..."
               className="min-w-0 flex-1 bg-transparent font-inter text-xs text-zodiac outline-none placeholder:text-mako/60"
             />
-            <Paperclip size={16} className="shrink-0 text-mako" />
+            <button
+              type="submit"
+              disabled={!teks.trim() || mengetik}
+              aria-label="Kirim pesan"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zodiac text-white shadow-sm transition hover:bg-pelorous active:scale-95 disabled:cursor-not-allowed disabled:bg-zumthor disabled:text-mako/40 disabled:shadow-none"
+            >
+              <SendHorizontal size={15} />
+            </button>
           </div>
         </form>
       </div>

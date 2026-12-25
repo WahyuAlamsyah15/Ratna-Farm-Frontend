@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { MessageCircle, Clock, RotateCcw, Radar, CreditCard } from 'lucide-react'
 import { useKeranjang } from '../../context/KeranjangContext'
-import { cariProduk } from '../../data/produk'
+import { useProduk } from '../../context/ProdukContext'
 import { totalPesanan } from '../../data/pesanan'
 import { WA_LINK } from '../../data/kontak'
 import { rupiah, fmtKg, tanggalJam } from '../../utils/format'
@@ -9,6 +9,7 @@ import { GAYA_BAYAR, labelStatus } from '../../utils/statusPesanan'
 
 export default function KartuPesanan({ pesanan }) {
   const navigate = useNavigate()
+  const { cariProduk } = useProduk()
   const { tambah } = useKeranjang()
   const { kode, dibuat, status, statusBayar, metodeTerima, items, ongkir, isPreorder } = pesanan
 
@@ -17,13 +18,19 @@ export default function KartuPesanan({ pesanan }) {
   const bayar = GAYA_BAYAR[statusBayar] ?? { label: statusBayar, kelas: 'bg-white/20 text-white' }
   const perluBayar = status !== 'dibatalkan' && (statusBayar === 'belum_dibayar' || statusBayar === 'gagal')
 
-  // Beli Lagi: semua item dimasukkan ke keranjang dengan harga terbaru, lalu buka Keranjang.
-  // Stok dicek ulang saat Buat Pesanan.
-  function beliLagi() {
-    items.forEach((i) => {
+  async function beliLagi() {
+    for (const i of items) {
       const produk = cariProduk(i.slug)
-      tambah({ id: i.slug, slug: i.slug, varian: i.varian, hargaPerKg: produk?.harga ?? i.hargaPerKg, kg: i.kg })
-    })
+      await tambah({
+        id: i.slug,
+        idProduk: produk?.id_produk ?? i.idProduk,
+        idPaket: null,
+        slug: i.slug,
+        varian: i.varian,
+        hargaPerKg: produk?.harga ?? i.hargaPerKg,
+        kg: i.kg,
+      })
+    }
     navigate('/keranjang')
   }
 
@@ -54,15 +61,16 @@ export default function KartuPesanan({ pesanan }) {
 
       <div className="grid gap-5 p-5 md:grid-cols-[minmax(0,1fr)_240px]">
         <div className="space-y-3">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const produk = cariProduk(item.slug)
-            if (!produk) return null
             return (
-              <div key={`${item.slug}-${item.varian}`} className="flex items-center gap-3">
-                <img src={produk.image} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+              <div key={`${item.slug}-${item.varian}-${idx}`} className="flex items-center gap-3">
+                {produk?.image && (
+                  <img src={produk.image} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="font-jakarta text-sm font-bold text-zodiac">
-                    {fmtKg(item.kg)} KG {produk.nama}
+                    {fmtKg(item.kg)} KG {produk?.nama ?? item.nama ?? item.slug}
                   </p>
                   <p className="font-inter text-[11px] text-mako">
                     {fmtKg(item.kg)} x {rupiah(item.hargaPerKg)} / KG

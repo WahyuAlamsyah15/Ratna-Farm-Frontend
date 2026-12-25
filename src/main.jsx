@@ -4,44 +4,25 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.jsx'
 import { AuthProvider } from './context/AuthContext'
+import { ProdukProvider } from './context/ProdukContext'
 import { KeranjangProvider } from './context/KeranjangContext'
 import { PesananProvider } from './context/PesananContext'
 import { AdminAuthProvider } from './context/AdminAuthContext'
-import { AdminProvider } from './context/AdminContext'
-import { pakaiApi, ambilDaftarProduk } from './utils/api'
-import { terapkanDataApi } from './data/produk'
-import { aturStok } from './data/stok'
 
-// Bila backend dipakai: ambil daftar produk & stok dulu, baru website ditampilkan.
-// Kalau backend gagal dihubungi, website tetap jalan dengan data contoh.
-async function muatProduk() {
-  if (!pakaiApi) return
-  try {
-    const daftar = await ambilDaftarProduk()
-    terapkanDataApi(daftar)
-    daftar.forEach((p) => aturStok(p.slug, p.stokKg))
-  } catch (err) {
-    console.warn('Gagal memuat produk dari server, memakai data contoh.', err)
-  }
-}
-
-muatProduk().then(() => {
-  createRoot(document.getElementById('root')).render(
-    <StrictMode>
-      <BrowserRouter>
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <BrowserRouter>
+      <ProdukProvider>
         <AuthProvider>
           <KeranjangProvider>
             <PesananProvider>
-              {/* Admin: login & data terpisah dari akun pelanggan */}
               <AdminAuthProvider>
-                <AdminProvider>
-                  <App />
-                </AdminProvider>
+                <App />
               </AdminAuthProvider>
             </PesananProvider>
           </KeranjangProvider>
         </AuthProvider>
-      </BrowserRouter>
-    </StrictMode>,
-  )
-})
+      </ProdukProvider>
+    </BrowserRouter>
+  </StrictMode>,
+)

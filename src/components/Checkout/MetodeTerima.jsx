@@ -21,7 +21,7 @@ const opsi = [
 
 export default function MetodeTerima({ metode, onMetode }) {
   return (
-    <KartuLangkah judul="Metode Penerimaan">
+    <KartuLangkah no={2} judul="Metode Penerimaan">
       <div className="grid gap-3 md:grid-cols-2">
         {opsi.map((o) => {
           const aktif = metode === o.id

@@ -1,5 +1,6 @@
 import { Globe, Mail, MapPin, MessageCircle } from 'lucide-react'
 import logo from '../assets/logo.png'
+import { WA_LINK, WA_TAMPIL } from '../data/kontak'
 
 function InstagramIcon({ size = 16 }) {
   return (
@@ -23,7 +24,7 @@ const sosmed = [
   { label: 'Instagram', icon: InstagramIcon, href: '#' },
   { label: 'TikTok', icon: TikTokIcon, href: '#' },
   { label: 'Website', icon: Globe, href: '#' },
-  { label: 'WhatsApp', icon: MessageCircle, href: 'https://wa.me/6282129818323' },
+  { label: 'WhatsApp', icon: MessageCircle, href: WA_LINK || '#', external: Boolean(WA_LINK) },
 ]
 
 const quickLinks = [
@@ -60,6 +61,8 @@ export default function Footer() {
                 <a
                   key={s.label}
                   href={s.href}
+                  target={s.external ? '_blank' : undefined}
+                  rel={s.external ? 'noreferrer' : undefined}
                   aria-label={s.label}
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-zumthor text-zodiac hover:bg-pelorous hover:text-white"
                 >
@@ -95,7 +98,18 @@ export default function Footer() {
                 <MessageCircle size={14} className="mt-0.5 shrink-0 text-pelorous" />
                 <div>
                   <p className="font-semibold text-zodiac">WhatsApp / Telepon</p>
-                  <p>082129818323</p>
+                  {WA_LINK ? (
+                    <a
+                      href={WA_LINK}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:text-zodiac hover:underline"
+                    >
+                      {WA_TAMPIL}
+                    </a>
+                  ) : (
+                    <p>{WA_TAMPIL || '-'}</p>
+                  )}
                 </div>
               </li>
               <li className="flex gap-2.5">

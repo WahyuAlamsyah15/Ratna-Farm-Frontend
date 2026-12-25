@@ -1,4 +1,5 @@
 import { Handshake, MessageCircle, ArrowUp } from 'lucide-react'
+import { WA_LINK } from '../../data/kontak'
 
 export default function CtaWhatsApp() {
   return (
@@ -17,7 +18,7 @@ export default function CtaWhatsApp() {
 
         <div className="mt-7 flex flex-wrap justify-center gap-3">
           <a
-            href="https://wa.me/6282129818323"
+            href={WA_LINK}
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-2 rounded-lg bg-chateau px-5 py-2.5 font-jakarta text-xs font-bold text-white hover:brightness-110"

@@ -6,7 +6,7 @@ export default function FormPenerima({ form, onChange }) {
   const waValid = form.whatsapp.replace(/\D/g, '').length >= 9
 
   return (
-    <KartuLangkah judul="Informasi Penerima">
+    <KartuLangkah no={1} judul="Informasi Penerima">
       <div className="space-y-4">
         <Field label="Nama Lengkap Pembeli / Bisnis *">
           <input

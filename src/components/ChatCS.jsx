@@ -9,14 +9,15 @@ export default function ChatCS() {
     <>
       <PanelBot buka={buka} onTutup={() => setBuka(false)} />
 
-      {/* "group": efek hover/tekan pada tombol ini ikut diterapkan ke label dan ikon di dalamnya */}
+      {/* Di mobile tampil ringkas di atas sticky bar agar tidak menutupi tombol checkout */}
       <button
+        type="button"
         onClick={() => setBuka(!buka)}
         aria-expanded={buka}
         aria-label={buka ? 'Tutup chat' : 'Tanya CS Ratna Farm'}
-        className="group fixed bottom-6 right-6 z-40 flex cursor-pointer items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pelorous focus-visible:ring-offset-2"
+        className="group fixed bottom-20 right-4 z-40 flex cursor-pointer items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pelorous focus-visible:ring-offset-2 sm:bottom-6 sm:right-6"
       >
-        <span className="rounded-xl bg-zodiac px-3 py-1.5 font-jakarta text-xs font-semibold text-white shadow-lg transition group-hover:brightness-125 group-active:scale-95">
+        <span className="hidden rounded-xl bg-zodiac px-3 py-1.5 font-jakarta text-xs font-semibold text-white shadow-lg transition group-hover:brightness-125 group-active:scale-95 sm:inline-block">
           Tanya CS Ratna Farm 👋
         </span>
         <span

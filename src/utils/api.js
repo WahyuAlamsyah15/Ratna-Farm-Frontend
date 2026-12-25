@@ -1,151 +1,445 @@
-// Penghubung website ke backend Ratna Farm.
-//
-// Alamat server diatur di file .env:  VITE_API_URL=https://alamat-backend.com
-// Kalau VITE_API_URL kosong / tidak ada, website tetap jalan memakai data contoh (dummy).
-//
-// PERHATIAN: bentuk respons JSON di bawah masih PERKIRAAN (belum ada contoh dari tim
-// backend). Bagian yang ditandai "SESUAIKAN" perlu dicocokkan dengan respons aslinya.
+import { config } from '../config'
 
-export const API_URL = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '')
+export const API_URL = config.apiUrl
 export const pakaiApi = API_URL !== ''
 
-// Memanggil satu endpoint. Melempar Error kalau gagal (status bukan 2xx).
-export async function panggilApi(path, { method = 'GET', body, signal } = {}) {
-  const res = await fetch(`${API_URL}${path}`, {
+// Saat mode dev dibuka dari domain remote (mis. ngrok) tapi VITE_API_URL masih localhost,
+// arahkan ke path relatif /api agar diteruskan lewat Vite proxy tanpa Mixed Content/CORS.
+const pakaiProxyDev =
+  import.meta.env.DEV &&
+  typeof window !== 'undefined' &&
+  !['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(API_URL)
+
+let onAdminUnauthorized = null
+let onCustomerUnauthorized = null
+
+export function setOnUnauthorized(handler) {
+  onAdminUnauthorized = handler
+}
+
+export function setOnCustomerUnauthorized(handler) {
+  onCustomerUnauthorized = handler
+}
+
+export async function panggilApiPenuh(
+  path,
+  { method = 'GET', body, token, authScope = 'admin', cartSession, signal } = {},
+) {
+  if (!API_URL) throw new Error('VITE_API_URL belum diisi di .env')
+  const headers = {
+    Accept: 'application/json',
+    ...(body ? { 'Content-Type': 'application/json' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(cartSession ? { 'X-Cart-Session': cartSession } : {}),
+  }
+  const baseUrl = pakaiProxyDev ? '' : API_URL
+  const res = await fetch(`${baseUrl}${path}`, {
     method,
     signal,
-    headers: {
-      Accept: 'application/json',
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   })
   const json = await res.json().catch(() => null)
   if (!res.ok) {
+    if (res.status === 401 && token) {
+      if (authScope === 'customer' && onCustomerUnauthorized) onCustomerUnauthorized()
+      else if (authScope === 'admin' && onAdminUnauthorized) onAdminUnauthorized()
+    }
     const err = new Error(json?.message ?? `Permintaan ke server gagal (${res.status})`)
     err.status = res.status
+    err.code = json?.code ?? null
+    err.data = json?.data ?? null
+    err.errors = json?.errors ?? null
     throw err
   }
-  // SESUAIKAN: banyak backend membungkus hasil di dalam "data"
+  return json
+}
+
+export async function panggilApi(path, options = {}) {
+  const json = await panggilApiPenuh(path, options)
   return json?.data ?? json
 }
 
-// ---------------------------------------------------------------- Produk
+// ---------------------------------------------------------------- Produk publik
 
-// SESUAIKAN nama field dengan respons GET /api/produk
 function produkDariApi(p) {
+  const habis = p.availability === 'habis' || p.status === 'HABIS'
   return {
     id: p.id_produk ?? p.id,
+    id_produk: p.id_produk ?? p.id,
     slug: p.slug ?? String(p.id_produk ?? p.id),
     nama: p.nama_produk ?? p.nama,
-    kategori: p.kategori, // 'fresh' | 'marinasi' | 'lainnya'
-    status: p.status, // 'tersedia' | 'musiman' | 'restock'
-    harga: p.harga_per_kg ?? p.harga,
-    deskripsi: p.deskripsi,
-    image: p.gambar_url ?? p.gambar,
-    stokKg: p.stok_tersedia_kg ?? p.stok_kg,
-    grosir: p.harga_grosir, // [{ kg, harga }] bila ada
+    kategori: p.kategori,
+    varian: p.varian,
+    status: habis ? 'restock' : 'tersedia',
+    label: p.label ?? undefined,
+    harga: p.harga_per_kg != null ? Number(p.harga_per_kg) : p.harga,
+    stok_tersedia_kg:
+      p.stok_tersedia_kg != null ? Number(p.stok_tersedia_kg) : undefined,
+    paket_harga: Array.isArray(p.paket_harga)
+      ? p.paket_harga.map((pk) => ({
+          id_paket: Number(pk.id_paket),
+          jenis: pk.jenis,
+          kg: Number(pk.berat_kg),
+          harga: Number(pk.harga_paket),
+        }))
+      : [],
+    deskripsi: p.deskripsi || undefined,
+    image: p.foto_url || p.gambar_url || undefined,
+    lama_po_hari: p.lama_po_hari,
+    id_produk_sumber: p.id_produk_sumber,
   }
 }
 
-// GET /api/produk
 export async function ambilDaftarProduk(signal) {
-  const data = await panggilApi('/api/produk', { signal })
+  const data = await panggilApi('/api/products', { signal })
   return (Array.isArray(data) ? data : []).map(produkDariApi)
 }
 
-// GET /api/produk/{id_produk}
-export async function ambilDetailProduk(id, signal) {
-  const data = await panggilApi(`/api/produk/${encodeURIComponent(id)}`, { signal })
+export async function ambilDetailProduk(idAtauSlug, signal) {
+  const data = await panggilApi(`/api/products/${encodeURIComponent(idAtauSlug)}`, { signal })
   return produkDariApi(data)
 }
 
-// ---------------------------------------------------------------- Ongkos kirim
+// ---------------------------------------------------------------- Keranjang
 
-// POST /api/ongkir/hitung
-// SESUAIKAN isi body dan nama field respons
+export function ambilKeranjangApi(cartSession, signal) {
+  return panggilApiPenuh('/api/cart', { cartSession, signal })
+}
+
+export function tambahKeranjangApi(cartSession, payload, customerToken) {
+  return panggilApiPenuh('/api/cart', {
+    method: 'POST',
+    cartSession,
+    token: customerToken || undefined,
+    authScope: 'customer',
+    body: payload,
+  })
+}
+
+export function ubahKeranjangApi(cartSession, idItem, jumlahKg, idPaket) {
+  const body =
+    idPaket !== undefined
+      ? { jumlah_kg: jumlahKg, id_paket: idPaket }
+      : { jumlah_kg: jumlahKg }
+  return panggilApiPenuh(`/api/cart/${encodeURIComponent(idItem)}`, {
+    method: 'PUT',
+    cartSession,
+    body,
+  })
+}
+
+export function hapusKeranjangApi(cartSession, idItem) {
+  return panggilApiPenuh(`/api/cart/${encodeURIComponent(idItem)}`, {
+    method: 'DELETE',
+    cartSession,
+  })
+}
+
+// ---------------------------------------------------------------- Auth Pelanggan
+
+export function kirimOtpDaftarApi(payload) {
+  return panggilApi('/api/customer/register/otp', { method: 'POST', body: payload })
+}
+
+export function daftarPelangganApi(payload) {
+  return panggilApi('/api/customer/register', { method: 'POST', body: payload })
+}
+
+export function kirimOtpLupaPasswordApi(email) {
+  return panggilApi('/api/customer/forgot-password/otp', {
+    method: 'POST',
+    body: { email },
+  })
+}
+
+export function resetPasswordApi(payload) {
+  return panggilApi('/api/customer/forgot-password/reset', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export function loginPelangganApi(email, password) {
+  return panggilApi('/api/customer/login', { method: 'POST', body: { email, password } })
+}
+
+export function logoutPelangganApi(token) {
+  return panggilApiPenuh('/api/customer/logout', {
+    method: 'POST',
+    token,
+    authScope: 'customer',
+  })
+}
+
+export function ambilPelangganApi(token, signal) {
+  return panggilApi('/api/customer/me', { token, authScope: 'customer', signal })
+}
+
+// ---------------------------------------------------------------- Auth & Admin
+
+export function loginAdminApi(username, password) {
+  return panggilApi('/api/login', {
+    method: 'POST',
+    body: { username, password },
+  })
+}
+
+export function logoutAdminApi(token) {
+  return panggilApiPenuh('/api/logout', { method: 'POST', token })
+}
+
+export function ambilAdminApi(token, signal) {
+  return panggilApiPenuh('/api/user', { token, signal })
+}
+
+export function ambilProdukAdminApi(token, signal) {
+  return panggilApi('/api/admin/products', { token, signal })
+}
+
+export function tambahProdukAdminApi(token, payload) {
+  return panggilApi('/api/admin/products', { method: 'POST', token, body: payload })
+}
+
+export function ubahProdukAdminApi(token, idProduk, payload) {
+  return panggilApi(`/api/admin/products/${encodeURIComponent(idProduk)}`, {
+    method: 'PUT',
+    token,
+    body: payload,
+  })
+}
+
+export function hapusProdukAdminApi(token, idProduk) {
+  return panggilApiPenuh(`/api/admin/products/${encodeURIComponent(idProduk)}`, {
+    method: 'DELETE',
+    token,
+  })
+}
+
+export function ambilPesananAdminApi(token, signal) {
+  return panggilApi('/api/admin/orders', { token, signal })
+}
+
+export function ubahStatusPesananAdminApi(token, idPesanan, { statusBaru, catatan }) {
+  return panggilApi(`/api/admin/orders/${encodeURIComponent(idPesanan)}/status`, {
+    method: 'PUT',
+    token,
+    body: { status_baru: statusBaru, catatan: catatan || null },
+  })
+}
+
+export function ambilLaporanAdminApi(token, periode, signal) {
+  return panggilApi(`/api/admin/reports?periode=${encodeURIComponent(periode)}`, {
+    token,
+    signal,
+  })
+}
+
+export function ambilFaqAdminApi(token, signal) {
+  return panggilApi('/api/admin/faq', { token, signal })
+}
+
+export function tambahFaqAdminApi(token, payload) {
+  return panggilApi('/api/admin/faq', { method: 'POST', token, body: payload })
+}
+
+export function ubahFaqAdminApi(token, idFaq, payload) {
+  return panggilApi(`/api/admin/faq/${encodeURIComponent(idFaq)}`, {
+    method: 'PUT',
+    token,
+    body: payload,
+  })
+}
+
+export function hapusFaqAdminApi(token, idFaq) {
+  return panggilApiPenuh(`/api/admin/faq/${encodeURIComponent(idFaq)}`, {
+    method: 'DELETE',
+    token,
+  })
+}
+
+export function ambilAlertAdminApi(token, signal) {
+  return panggilApi('/api/admin/alerts', { token, signal })
+}
+
+export function tindakLanjutAlertAdminApi(token, idAlert) {
+  return panggilApi(`/api/admin/alerts/${encodeURIComponent(idAlert)}/follow-up`, {
+    method: 'PUT',
+    token,
+  })
+}
+
+// ---------------------------------------------------------------- Chatbot publik
+
+export function ambilFaqPublikApi(signal) {
+  return panggilApi('/api/faq', { signal })
+}
+
+export function kirimPesanBotApi(payload, customerToken) {
+  return panggilApi('/api/chatbot/message', {
+    method: 'POST',
+    token: customerToken || undefined,
+    authScope: 'customer',
+    body: payload,
+  })
+}
+
+export function kirimEskalasiBotApi(payload, customerToken) {
+  return panggilApi('/api/chatbot/escalate', {
+    method: 'POST',
+    token: customerToken || undefined,
+    authScope: 'customer',
+    body: payload,
+  })
+}
+
+// ---------------------------------------------------------------- Ongkir, Checkout, Lacak & Pembayaran
+
 export async function hitungOngkirApi({ titik, beratKg, metode }, signal) {
   const data = await panggilApi('/api/ongkir/hitung', {
     method: 'POST',
     signal,
-    body: { lat: titik.lat, lng: titik.lng, berat_kg: beratKg, metode_terima: metode },
+    body: {
+      lat: titik?.lat,
+      lng: titik?.lng,
+      berat_kg: beratKg,
+      metode_terima: metode === 'diantar' ? 'DIANTAR' : 'AMBIL_SENDIRI',
+    },
   })
-  const jarakKm = data.jarak_km ?? null
   return {
-    ongkir: Number(data.ongkir ?? data.biaya ?? 0),
-    jarakKm,
-    keterangan: data.keterangan ?? (jarakKm != null ? `${jarakKm} km` : 'Dihitung server'),
+    dalamJabodetabek: data.dalam_jabodetabek !== false,
+    ongkir: Number(data.ongkir ?? 0),
+    jarakKm: data.jarak_km ?? null,
+    keterangan: data.keterangan ?? 'Dihitung server',
   }
 }
 
-// ---------------------------------------------------------------- Pesanan
-
-// POST /api/pesanan -> { kode, total }
-// SESUAIKAN isi body dan nama field respons
-export async function buatPesananApi(p) {
-  const data = await panggilApi('/api/pesanan', {
+export function checkoutApi(payload, { customerToken, cartSession } = {}) {
+  return panggilApi('/api/checkout', {
     method: 'POST',
-    body: {
-      nama_penerima: p.penerima.nama,
-      no_whatsapp: p.penerima.whatsapp,
-      catatan: p.penerima.catatan,
-      alamat: p.penerima.alamat,
-      metode_terima: p.metodeTerima, // 'diantar' | 'ambil'
-      lokasi: p.lokasi, // { lat, lng, kota, kodePos } atau null
-      metode_bayar: 'qris',
-      email_akun: p.pemilik, // null bila tanpa login
-      items: p.items.map((i) => ({ id_produk: i.idProduk ?? i.slug, varian: i.varian, kg: i.kg })),
-    },
+    token: customerToken || undefined,
+    authScope: 'customer',
+    cartSession: cartSession || undefined,
+    body: payload,
   })
-  return { kode: data.kode_pesanan ?? data.kode, total: data.total ?? null }
 }
 
-// GET /api/pesanan/{kode_pesanan} -> pesanan dengan bentuk yang dipakai halaman Lacak,
-// atau null bila tidak ditemukan (404).
-// SESUAIKAN: kalau nama field backend berbeda, petakan di sini.
+export function batalkanPesananApi(kode, catatan) {
+  return panggilApi(`/api/orders/${encodeURIComponent(kode)}/cancel`, {
+    method: 'POST',
+    body: catatan ? { catatan } : {},
+  })
+}
+
+export function buatQrisApi(kode, { forceNew = false } = {}) {
+  return panggilApi(`/api/payments/${encodeURIComponent(kode)}/qris`, {
+    method: 'POST',
+    body: { force_new: forceNew },
+  })
+}
+
+const STATUS_PESANAN_FE = {
+  BARU: 'baru',
+  DIPROSES: 'proses',
+  DIKIRIM_SIAP_DIAMBIL: 'pengiriman',
+  SELESAI: 'selesai',
+  DIBATALKAN: 'dibatalkan',
+}
+
+const STATUS_BAYAR_FE = {
+  BELUM_DIBAYAR: 'belum_dibayar',
+  TERBAYAR: 'terbayar',
+  GAGAL: 'gagal',
+  DIKEMBALIKAN: 'dikembalikan',
+}
+
+export function adaptasiPesananDariApi(d) {
+  const diantar = d.metode_terima === 'DIANTAR'
+  const alamatTeks = d.alamat
+    ? `${d.alamat.alamat_lengkap}, ${d.alamat.kota_kabupaten} ${d.alamat.kode_pos}`
+    : 'Ambil sendiri di Kolam Ratna Farm'
+  return {
+    kode: d.id_pesanan,
+    dibuat: d.tanggal,
+    status: STATUS_PESANAN_FE[d.status_pesanan] ?? 'baru',
+    statusBayar: STATUS_BAYAR_FE[d.status_bayar] ?? 'belum_dibayar',
+    metodeTerima: diantar ? 'diantar' : 'ambil',
+    metodeBayar: 'qris',
+    isPreorder: Boolean(d.is_preorder),
+    qrisUrl: d.qris_url ?? null,
+    kedaluwarsaPada: d.kedaluwarsa_pada ?? null,
+    estimasi: d.estimasi_siap
+      ? `Estimasi siap ${new Date(d.estimasi_siap).toLocaleDateString('id-ID')}`
+      : d.is_preorder
+        ? 'Pre-Order: estimasi siap setelah pembayaran lunas'
+        : 'Menunggu proses',
+    ongkir: Number(d.biaya_ongkir ?? 0),
+    total: Number(d.total ?? 0),
+    jam: (d.riwayat ?? []).map(
+      (r) =>
+        new Date(r.waktu_ubah).toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZone: 'Asia/Jakarta',
+        }) + ' WIB',
+    ),
+    penerima: {
+      nama: d.nama_penerima,
+      whatsapp: d.no_kontak,
+      alamat: alamatTeks,
+      catatan: d.catatan ?? '',
+    },
+    items: (d.items ?? []).map((i) => ({
+      slug: i.slug ?? String(i.id_produk),
+      idProduk: i.id_produk,
+      idPaket: i.id_paket ?? null,
+      nama: i.nama,
+      varian: i.varian,
+      hargaPerKg: Number(i.harga_satuan ?? 0),
+      kg: Number(i.jumlah_kg ?? 0),
+    })),
+  }
+}
+
 export async function ambilPesananApi(kode, signal) {
   try {
-    const d = await panggilApi(`/api/pesanan/${encodeURIComponent(kode)}`, { signal })
-    return {
-      ...d,
-      kode: d.kode_pesanan ?? d.kode,
-      statusBayar: d.status_bayar ?? d.statusBayar,
-      metodeTerima: d.metode_terima ?? d.metodeTerima,
-      metodeBayar: d.metode_bayar ?? d.metodeBayar ?? 'qris',
-      isPreorder: d.is_preorder ?? d.isPreorder ?? false,
-      jam: d.jam ?? [],
-      items: (d.items ?? []).map((i) => ({
-        slug: i.slug ?? i.id_produk,
-        varian: i.varian,
-        hargaPerKg: i.harga_per_kg ?? i.hargaPerKg,
-        kg: i.kg,
-      })),
-    }
+    const d = await panggilApi(`/api/orders/${encodeURIComponent(kode)}`, { signal })
+    return adaptasiPesananDariApi(d)
   } catch (err) {
     if (err.status === 404) return null
     throw err
   }
 }
 
-// ---------------------------------------------------------------- Pembayaran
-
-// POST /api/pembayaran/qris -> { gambarQr, kedaluwarsa }
-// SESUAIKAN: Midtrans biasanya memberi URL gambar QR (actions "generate-qr-code")
-export async function buatQrisApi(kode, signal) {
-  const data = await panggilApi('/api/pembayaran/qris', {
-    method: 'POST',
+export async function ambilRiwayatPelangganApi(token, signal) {
+  const rows = await panggilApi('/api/customer/orders', {
+    token,
+    authScope: 'customer',
     signal,
-    body: { kode_pesanan: kode },
   })
-  return { gambarQr: data.qr_url ?? data.qr_image ?? null, kedaluwarsa: data.expired_at ?? null }
+  return (Array.isArray(rows) ? rows : []).map(adaptasiPesananDariApi)
 }
 
-// GET /api/pembayaran/{kode_pesanan}/status -> 'menunggu' | 'terbayar' | 'gagal'
-// SESUAIKAN daftar nilai status dari backend
+export async function cekStatusBayarPenuhApi(kode, signal) {
+  const data = await panggilApi(`/api/payments/${encodeURIComponent(kode)}/status`, { signal })
+  const s = String(data.status_bayar ?? '').toUpperCase()
+  const status =
+    s === 'TERBAYAR'
+      ? 'terbayar'
+      : s === 'GAGAL' || s === 'DIKEMBALIKAN'
+        ? 'gagal'
+        : 'menunggu'
+  return {
+    status,
+    qrisUrl: data.qris_url ?? null,
+    kedaluwarsaPada: data.kedaluwarsa_pada ?? null,
+    estimasiSiap: data.estimasi_siap ?? null,
+    statusPesanan: data.status_pesanan ?? null,
+  }
+}
+
 export async function cekStatusBayarApi(kode, signal) {
-  const data = await panggilApi(`/api/pembayaran/${encodeURIComponent(kode)}/status`, { signal })
-  const s = String(data.status ?? data.status_bayar ?? '').toLowerCase()
-  if (['terbayar', 'lunas', 'paid', 'settlement', 'capture', 'success'].includes(s)) return 'terbayar'
-  if (['gagal', 'failed', 'expire', 'expired', 'deny', 'cancel', 'kedaluwarsa'].includes(s)) return 'gagal'
-  return 'menunggu'
+  const info = await cekStatusBayarPenuhApi(kode, signal)
+  return info.status
 }

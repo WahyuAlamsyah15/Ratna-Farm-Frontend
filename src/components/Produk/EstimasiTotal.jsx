@@ -1,9 +1,9 @@
-import { ShoppingCart, CreditCard } from 'lucide-react'
+import { ShoppingCart, CreditCard, RefreshCw } from 'lucide-react'
 import { rupiah } from '../../utils/format'
 import InputJumlah from './InputJumlah'
 
 export default function EstimasiTotal({
-  total, perKg, ringkasan, jumlah, onJumlah, onTambah, onBeli,
+  total, perKg, ringkasan, jumlah, onJumlah, onTambah, onBeli, sedangProses = false,
 }) {
   return (
     <div className="rounded-2xl bg-white p-5 shadow-sm">
@@ -30,18 +30,22 @@ export default function EstimasiTotal({
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <button
+          type="button"
+          disabled={sedangProses}
           onClick={onTambah}
-          className="flex items-center justify-center gap-2 rounded-lg bg-zodiac px-4 py-3 font-jakarta text-xs font-bold text-white hover:brightness-125"
+          className="flex items-center justify-center gap-2 rounded-xl border border-zodiac bg-white px-4 py-3 font-jakarta text-xs font-bold text-zodiac transition hover:bg-zumthor disabled:opacity-60"
         >
-          <ShoppingCart size={14} />
-          Tambah Ke Keranjang
+          {sedangProses ? <RefreshCw size={14} className="animate-spin" /> : <ShoppingCart size={14} />}
+          Tambah ke Keranjang
         </button>
         <button
+          type="button"
+          disabled={sedangProses}
           onClick={onBeli}
-          className="flex items-center justify-center gap-2 rounded-lg bg-zodiac px-4 py-3 font-jakarta text-xs font-bold text-white hover:brightness-125"
+          className="flex items-center justify-center gap-2 rounded-xl bg-zodiac px-4 py-3 font-jakarta text-xs font-bold text-white shadow-md transition hover:brightness-125 disabled:opacity-60"
         >
-          <CreditCard size={14} />
-          Beli Langsung / Checkout
+          {sedangProses ? <RefreshCw size={14} className="animate-spin" /> : <CreditCard size={14} />}
+          Beli Langsung
         </button>
       </div>
     </div>

@@ -1,12 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Check } from 'lucide-react'
 import { useKeranjang } from '../context/KeranjangContext'
 import { usePesanan } from '../context/PesananContext'
 import { useAuth } from '../context/AuthContext'
-import { TITIK_FARM } from '../data/pengiriman'
-import { cekStok, adaPreorder } from '../data/stok'
-import { hitungJarakKm, hitungOngkir } from '../utils/ongkir'
+import { useProduk } from '../context/ProdukContext'
+import { adaPreorder } from '../data/stok'
+import { SIMULASI_PEMBAYARAN } from '../data/pembayaran'
+import {
+  batalkanPesananApi,
+  buatQrisApi,
+  checkoutApi,
+  hitungOngkirApi,
+  pakaiApi,
+} from '../utils/api'
 import { jamWib } from '../utils/format'
 import { estimasiAwal } from '../utils/preorder'
 import FormPenerima from '../components/Checkout/FormPenerima'
@@ -18,37 +25,75 @@ import PopupStok from '../components/Produk/PopupStok'
 
 export default function Checkout() {
   const navigate = useNavigate()
-  const { items, subtotal, kosongkan } = useKeranjang()
+  const { itemsTerpilih: items, subtotalTerpilih: subtotal, hapusTerpilih } = useKeranjang()
   const { tambahPesanan } = usePesanan()
-  const { pengguna } = useAuth()
+  const { pengguna, token: customerToken } = useAuth()
+  const { produk: semuaProduk, muatUlang: muatUlangProduk } = useProduk()
 
-  // Terisi setelah tombol Buat Pesanan ditekan: { kode, total, preorder, terima }
-  // Disimpan terpisah supaya pop-up pembayaran tetap benar walau keranjang sudah dikosongkan.
   const [baru, setBaru] = useState(null)
+  const [sedangKirim, setSedangKirim] = useState(false)
+  const [galatCheckout, setGalatCheckout] = useState('')
   const [form, setForm] = useState({
     nama: pengguna?.nama ?? '',
     whatsapp: (pengguna?.noWhatsapp ?? '').replace(/^\+62/, ''),
     catatan: '',
-  })  
+  })
   const [alamat, setAlamat] = useState({ alamat: '', kota: '', kodePos: '' })
-  const [titik, setTitik] = useState(null) // { lat, lng } atau null
+  const [titik, setTitik] = useState(null)
   const [titikWajib, setTitikWajib] = useState(false)
-  const [terima, setTerima] = useState('diantar') // 'diantar' | 'ambil'
+  const [diluarWilayah, setDiluarWilayah] = useState(false)
+  const [terima, setTerima] = useState('diantar')
+  const [infoOngkir, setInfoOngkir] = useState({
+    ongkir: null,
+    jarakKm: null,
+    keterangan: 'Tandai titik lokasi di peta',
+  })
   const [masalahStok, setMasalahStok] = useState(null)
-  const [dibatalkan, setDibatalkan] = useState(false) // pop-up pembayaran ditutup sebelum lunas
-
-  // Keranjang kosong -> kembali ke Keranjang. Tidak berlaku setelah pesanan dibuat
-  // (saat itu keranjang memang sengaja dikosongkan).
-  if (items.length === 0 && !baru) return <Navigate to="/keranjang" replace />
+  const [dibatalkan, setDibatalkan] = useState(false)
 
   const diantar = terima === 'diantar'
   const kgTotal = items.reduce((jumlah, i) => jumlah + i.kg, 0)
-  // Keranjang berisi varian marinasi = pesanan PRE-ORDER
-  const preorder = adaPreorder(items)
+  const preorder = adaPreorder(items, semuaProduk)
 
-  // Ongkir mengikuti aturan analisis (jarak dari titik lokasi dan total berat).
-  const jarakKm = diantar && titik ? hitungJarakKm(TITIK_FARM, titik) : null
-  const { ongkir, keterangan } = hitungOngkir({ jarakKm, beratKg: kgTotal, metode: terima })
+  // Hitung ongkir & validasi Jabodetabek langsung di BE_V2 (Mapbox Directions / Haversine)
+  useEffect(() => {
+    if (!diantar) {
+      setInfoOngkir({ ongkir: 0, jarakKm: 0, keterangan: 'Ambil sendiri, gratis' })
+      setDiluarWilayah(false)
+      return
+    }
+    if (!titik) {
+      setInfoOngkir({ ongkir: null, jarakKm: null, keterangan: 'Tandai titik lokasi di peta' })
+      return
+    }
+    if (!pakaiApi) return
+
+    const ctrl = new AbortController()
+    hitungOngkirApi({ titik, beratKg: kgTotal, metode: terima }, ctrl.signal)
+      .then((res) => {
+        setDiluarWilayah(false)
+        setInfoOngkir({
+          ongkir: res.ongkir,
+          jarakKm: res.jarakKm,
+          keterangan: res.keterangan,
+        })
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        if (err.status === 422 && err.data?.dalam_jabodetabek === false) {
+          setDiluarWilayah(true)
+          setTitik(null)
+          setInfoOngkir({ ongkir: null, jarakKm: null, keterangan: err.message })
+        } else {
+          setInfoOngkir({ ongkir: null, jarakKm: null, keterangan: 'Gagal menghitung ongkir dari server' })
+        }
+      })
+    return () => ctrl.abort()
+  }, [diantar, titik, kgTotal, terima])
+
+  if (items.length === 0 && !baru) return <Navigate to="/keranjang" replace />
+
+  const { ongkir, jarakKm, keterangan } = infoOngkir
   const total = subtotal + (ongkir ?? 0)
 
   function ubahForm(e) {
@@ -57,82 +102,154 @@ export default function Checkout() {
   function ubahAlamat(e) {
     setAlamat({ ...alamat, [e.target.name]: e.target.value })
   }
-  // Dipakai pencarian alamat otomatis untuk mengisi kota dan kode pos
   function isiAlamat(data) {
     setAlamat((a) => ({ ...a, ...data }))
   }
 
-  // Klik "Buat Pesanan" (sesuai diagram): cek ulang stok, simpan pesanan, terbitkan ID,
-  // tandai Pre-Order bila ada marinasi, lalu tampilkan QRIS beserta ID pesanan.
-  function buatPesanan(e) {
+  async function buatPesanan(e) {
     e.preventDefault()
-    if (baru) return
+    if (baru || sedangKirim) return
     setDibatalkan(false)
+    setGalatCheckout('')
     if (diantar && !titik) {
       setTitikWajib(true)
       return
     }
 
-    const hasil = cekStok(items.map(({ slug, kg }) => ({ slug, kg })))
-    if (!hasil.valid) {
-      setMasalahStok(hasil.masalah)
-      return
-    }
+    const noWa = `+62${form.whatsapp.replace(/^0/, '')}`
+    let kodeBaru = `RF-${Math.floor(10000 + Math.random() * 90000)}`
+    let totalFinal = total
+    let ongkirFinal = ongkir ?? 0
+    let jarakFinal = jarakKm
+    let isPreorderFinal = preorder
+    let iso = new Date().toISOString()
+    let qrisUrl = null
+    let kedaluwarsaPada = null
 
-    const kodeBaru = `RF-${Math.floor(10000 + Math.random() * 90000)}`
-    const iso = new Date().toISOString()
+    if (pakaiApi) {
+      setSedangKirim(true)
+      try {
+        const res = await checkoutApi(
+          {
+            nama_penerima: form.nama,
+            no_kontak: noWa,
+            catatan: form.catatan || null,
+            metode_terima: diantar ? 'DIANTAR' : 'AMBIL_SENDIRI',
+            alamat_lengkap: diantar ? alamat.alamat : null,
+            kota_kabupaten: diantar ? alamat.kota : null,
+            kode_pos: diantar ? alamat.kodePos : null,
+            latitude: diantar ? titik.lat : null,
+            longitude: diantar ? titik.lng : null,
+            metode: 'QRIS',
+            items: items.map((i) => ({
+              slug: i.slug,
+              id_paket: i.idPaket ?? null,
+              jumlah_kg: i.kg,
+            })),
+          },
+          { customerToken },
+        )
+        kodeBaru = res.id_pesanan
+        totalFinal = Number(res.total)
+        ongkirFinal = Number(res.biaya_ongkir ?? 0)
+        jarakFinal = res.jarak_km
+        isPreorderFinal = Boolean(res.is_preorder)
+        iso = res.tanggal || iso
+        kedaluwarsaPada = res.kedaluwarsa_pada ?? null
+
+        // Buat QRIS asli lewat Midtrans di BE_V2 (bila server sudah terkonfigurasi Midtrans)
+        try {
+          const qris = await buatQrisApi(kodeBaru)
+          qrisUrl = qris.qris_url ?? null
+          kedaluwarsaPada = qris.kedaluwarsa_pada ?? kedaluwarsaPada
+        } catch (qErr) {
+          if (!(qErr.code === 'MIDTRANS_NOT_CONFIGURED' && SIMULASI_PEMBAYARAN)) {
+            await batalkanPesananApi(kodeBaru, 'Gagal membuat QRIS di Midtrans.').catch(() => {})
+            setGalatCheckout(qErr.message || 'Gagal membuat transaksi QRIS.')
+            setSedangKirim(false)
+            return
+          }
+        }
+      } catch (err) {
+        setGalatCheckout(err.message || 'Gagal membuat pesanan di server.')
+        setSedangKirim(false)
+        return
+      }
+      setSedangKirim(false)
+    }
 
     const pesanan = {
       kode: kodeBaru,
       pemilik: pengguna?.email ?? null,
       dibuat: iso,
-      items: items.map(({ slug, varian, hargaPerKg, kg }) => ({ slug, varian, hargaPerKg, kg })),
-      ongkir: ongkir ?? 0,
-      jarakKm,
+      items: items.map(({ slug, idPaket, varian, hargaPerKg, kg }) => ({
+        slug,
+        idPaket: idPaket ?? null,
+        varian,
+        hargaPerKg,
+        kg,
+      })),
+      ongkir: ongkirFinal,
+      jarakKm: jarakFinal,
       metodeBayar: 'qris',
       statusBayar: 'belum_dibayar',
       metodeTerima: terima,
       status: 'baru',
-      isPreorder: preorder,
+      isPreorder: isPreorderFinal,
       estimasiSiap: null,
       jam: [jamWib(iso)],
-      estimasi: estimasiAwal(preorder),
+      estimasi: estimasiAwal(isPreorderFinal),
       penerima: {
         nama: form.nama,
-        whatsapp: `+62${form.whatsapp.replace(/^0/, '')}`,
+        whatsapp: noWa,
         alamat: diantar
           ? `${alamat.alamat}, ${alamat.kota} ${alamat.kodePos}`
           : 'Ambil sendiri di Kolam Ratna Farm',
         catatan: form.catatan,
       },
-        lokasi: diantar ? { ...titik, kota: alamat.kota, kodePos: alamat.kodePos } : null,
+      lokasi: diantar ? { ...titik, kota: alamat.kota, kodePos: alamat.kodePos } : null,
     }
-    setBaru({ kode: kodeBaru, total, preorder, terima, pesanan })
+    setBaru({
+      kode: kodeBaru,
+      total: totalFinal,
+      preorder: isPreorderFinal,
+      terima,
+      qrisUrl,
+      kedaluwarsaPada,
+      pesanan,
+    })
   }
 
-  // Pembayaran lunas: baru sekarang pesanan disimpan (masuk Riwayat bila login)
   function lunas(dataLunas) {
     tambahPesanan({ ...baru.pesanan, ...dataLunas })
+    muatUlangProduk()
   }
 
-  // Pop-up ditutup sebelum lunas: pesanan tidak disimpan, keranjang tetap,
-  // pelanggan harus menekan Buat Pesanan lagi untuk mengulang pembayaran.
-  function batalBayar() {
+  // Menutup pop-up sebelum lunas: batalkan pesanan di server agar stok langsung kembali
+  // dan mencegah pesanan ganda saat user menekan Buat Pesanan lagi (Activity Tab 2).
+  async function batalBayar() {
+    if (pakaiApi && baru?.kode) {
+      await batalkanPesananApi(baru.kode, 'Pop-up QRIS ditutup sebelum membayar.').catch(() => {})
+      muatUlangProduk()
+    }
     setBaru(null)
     setDibatalkan(true)
   }
 
-  // Tombol "Batalkan Pesanan" di layar gagal: pesanan batal, kembali ke halaman Produk.
-  // Isi keranjang tetap disimpan.
-  function batalPesanan() {
-    navigate('/produk')
+  async function batalPesanan() {
+    if (pakaiApi && baru?.kode) {
+      await batalkanPesananApi(baru.kode, 'Dibatalkan pelanggan saat pembayaran gagal.').catch(() => {})
+      muatUlangProduk()
+    }
     setBaru(null)
+    navigate('/produk')
   }
 
-  // Pantau status pesanan: pindah ke halaman Lacak dulu, baru keranjang dikosongkan
-  function pantau() {
-    navigate(`/lacak-pesanan?kode=${baru.kode}`)
-    kosongkan()
+  async function pantau() {
+    const kode = baru.kode
+    await hapusTerpilih()
+    setBaru(null)
+    navigate(`/lacak-pesanan?kode=${kode}`)
   }
 
   return (
@@ -145,14 +262,36 @@ export default function Checkout() {
           Checkout Pesanan
         </h1>
         <p className="mt-2 max-w-xl font-inter text-sm leading-relaxed text-mako">
-          Isi data pengiriman Anda. ID pesanan diterbitkan setelah pembayaran lunas, tanpa
+          Isi data pengiriman Anda. ID pesanan diterbitkan setelah pembayaran berhasil, tanpa
           registrasi akun.
         </p>
 
+        {/* Progress stepper 3 tahap */}
+        <ol aria-label="Tahap checkout" className="mt-5 flex flex-wrap items-center gap-2 text-xs">
+          <li className="flex items-center gap-1.5 rounded-full bg-chateau/15 px-3 py-1 font-jakarta font-bold text-chateau">
+            <Check size={13} strokeWidth={3} />
+            1. Keranjang
+          </li>
+          <span className="text-mako/40">→</span>
+          <li className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-jakarta font-bold ${baru ? 'bg-chateau/15 text-chateau' : 'bg-zodiac text-white'}`}>
+            {baru && <Check size={13} strokeWidth={3} />}
+            2. Pengiriman &amp; Data
+          </li>
+          <span className="text-mako/40">→</span>
+          <li className={`rounded-full px-3 py-1 font-jakarta font-bold ${baru ? 'bg-zodiac text-white' : 'bg-white text-mako'}`}>
+            3. Pembayaran QRIS
+          </li>
+        </ol>
+
+        {galatCheckout && (
+          <p role="alert" className="mt-4 max-w-xl rounded-xl bg-thunderbird/10 px-4 py-3 font-inter text-xs font-semibold text-thunderbird">
+            {galatCheckout}
+          </p>
+        )}
+
         {dibatalkan && (
           <p className="mt-4 max-w-xl rounded-xl bg-thunderbird/10 px-4 py-3 font-inter text-xs font-semibold text-thunderbird">
-            Pembayaran dibatalkan, pesanan belum dibuat. Tekan Buat Pesanan untuk mengulang
-            pembayaran.
+            Pembayaran dibatalkan. Keranjang Anda masih tersimpan — tekan Buat Pesanan untuk mengulang pembayaran.
           </p>
         )}
 
@@ -169,6 +308,8 @@ export default function Checkout() {
                 onTitik={setTitik}
                 jarakKm={jarakKm}
                 titikWajib={titikWajib}
+                diluarWilayah={diluarWilayah}
+                onTutupDiluar={() => setDiluarWilayah(false)}
               />
             )}
           </div>
@@ -180,7 +321,7 @@ export default function Checkout() {
             ongkir={ongkir}
             ketOngkir={keterangan}
             total={total}
-            sedangBuat={baru !== null}
+            sedangBuat={baru !== null || sedangKirim}
             preorder={preorder}
           />
         </form>
@@ -192,6 +333,8 @@ export default function Checkout() {
           total={baru.total}
           isPreorder={baru.preorder}
           metodeTerima={baru.terima}
+          qrisUrl={baru.qrisUrl}
+          kedaluwarsaPada={baru.kedaluwarsaPada}
           onLunas={lunas}
           onPantau={pantau}
           onTutup={batalBayar}

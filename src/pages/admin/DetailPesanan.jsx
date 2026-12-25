@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, MapPin, Phone, Clock, Info, CircleCheck, CircleX, FlaskConical } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
+import { pakaiApi } from '../../utils/api'
+import { SIMULASI_PEMBAYARAN } from '../../data/pembayaran'
 import { ALUR_STATUS } from '../../utils/adapterPesanan'
 import { rupiah, tanggalPanjang, jamWib } from '../../utils/format'
 import {
@@ -14,7 +16,8 @@ export default function DetailPesanan() {
   const { cariPesananAdmin, ubahStatusPesanan, simulasiNotifikasiMidtrans } = useAdmin()
   const p = cariPesananAdmin(kode)
   const [catatan, setCatatan] = useState('')
-  const [pesan, setPesan] = useState(null) // { ok, teks }
+  const [proses, setProses] = useState(false)
+  const [pesan, setPesan] = useState(null)
 
   if (!p) {
     return (
@@ -31,12 +34,18 @@ export default function DetailPesanan() {
   const indeks = ALUR_STATUS.indexOf(p.status_pesanan)
   const berikutnya = indeks >= 0 && indeks < ALUR_STATUS.length - 1 ? ALUR_STATUS[indeks + 1] : null
   const bisaBatal = ['BARU', 'DIPROSES'].includes(p.status_pesanan)
-  const subtotal = p.items.reduce((j, i) => j + i.subtotal, 0)
-  const adaSegar = p.items.some((i) => !i.slug.includes('marinasi'))
+  const subtotal = p.items.reduce((j, i) => j + Number(i.subtotal), 0)
+  const adaSegar = p.items.some((i) => !String(i.slug || '').includes('marinasi'))
 
-  function ubah(statusBaru) {
-    const hasil = ubahStatusPesanan(p.id_pesanan, statusBaru, catatan)
-    setPesan({ ok: hasil.ok, teks: hasil.ok ? `Status diubah menjadi "${STATUS_PESANAN_LABEL[statusBaru]}".` : hasil.pesan })
+  async function ubah(statusBaru) {
+    if (proses) return
+    setProses(true)
+    const hasil = await ubahStatusPesanan(p.id_pesanan, statusBaru, catatan)
+    setProses(false)
+    setPesan({
+      ok: hasil.ok,
+      teks: hasil.ok ? `Status diubah menjadi "${STATUS_PESANAN_LABEL[statusBaru]}".` : hasil.pesan,
+    })
     if (hasil.ok) setCatatan('')
   }
 
@@ -66,8 +75,8 @@ export default function DetailPesanan() {
         <div className="space-y-6">
           <Kartu judul="Item Pesanan">
             <ul className="divide-y divide-zumthor">
-              {p.items.map((i) => (
-                <li key={i.slug + i.varian} className="flex items-start justify-between gap-4 py-3">
+              {p.items.map((i, idx) => (
+                <li key={`${i.slug}-${i.varian}-${idx}`} className="flex items-start justify-between gap-4 py-3">
                   <div>
                     <p className="font-jakarta text-sm font-bold text-zodiac">{i.nama}</p>
                     <p className="font-inter text-[11px] text-mako">{i.varian}</p>
@@ -144,13 +153,14 @@ export default function DetailPesanan() {
                   <input value={catatan} onChange={(e) => setCatatan(e.target.value)} className={inputAdmin} placeholder="Contoh: dikirim kurir internal" />
                 </Isian>
                 {berikutnya && (
-                  <Tombol className="w-full" disabled={!lunas} onClick={() => ubah(berikutnya)}>
-                    {labelAksi[berikutnya]}
+                  <Tombol className="w-full" disabled={!lunas || proses} onClick={() => ubah(berikutnya)}>
+                    {proses ? 'Menyimpan...' : labelAksi[berikutnya]}
                   </Tombol>
                 )}
                 {bisaBatal && (
                   <Tombol
                     varian="garis"
+                    disabled={proses}
                     className="w-full !text-thunderbird"
                     onClick={() => window.confirm('Batalkan pesanan ini?') && ubah('DIBATALKAN')}
                   >
@@ -196,20 +206,18 @@ export default function DetailPesanan() {
               </div>
             </dl>
 
-            {/* Alat bantu uji: di sistem asli status bayar datang otomatis dari Midtrans */}
-            <div className="mt-4 rounded-xl border border-dashed border-mako/30 p-3">
-              <p className="flex items-center gap-1.5 font-jakarta text-[10px] font-bold uppercase tracking-wide text-mako">
-                <FlaskConical size={12} /> Mode simulasi
-              </p>
-              <p className="mt-1 font-inter text-[11px] text-mako">
-                Meniru notifikasi Midtrans untuk uji coba. Hapus bagian ini saat backend tersambung.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Tombol varian="pelan" onClick={() => simulasiNotifikasiMidtrans(p.id_pesanan, 'TERBAYAR')}>Terbayar</Tombol>
-                <Tombol varian="pelan" onClick={() => simulasiNotifikasiMidtrans(p.id_pesanan, 'GAGAL')}>Gagal</Tombol>
-                <Tombol varian="pelan" onClick={() => simulasiNotifikasiMidtrans(p.id_pesanan, 'BELUM_DIBAYAR')}>Pending</Tombol>
+            {!pakaiApi && SIMULASI_PEMBAYARAN && (
+              <div className="mt-4 rounded-xl border border-dashed border-mako/30 p-3">
+                <p className="flex items-center gap-1.5 font-jakarta text-[10px] font-bold uppercase tracking-wide text-mako">
+                  <FlaskConical size={12} /> Mode simulasi
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Tombol varian="pelan" onClick={() => simulasiNotifikasiMidtrans(p.id_pesanan, 'TERBAYAR')}>Terbayar</Tombol>
+                  <Tombol varian="pelan" onClick={() => simulasiNotifikasiMidtrans(p.id_pesanan, 'GAGAL')}>Gagal</Tombol>
+                  <Tombol varian="pelan" onClick={() => simulasiNotifikasiMidtrans(p.id_pesanan, 'BELUM_DIBAYAR')}>Pending</Tombol>
+                </div>
               </div>
-            </div>
+            )}
           </Kartu>
         </div>
       </div>

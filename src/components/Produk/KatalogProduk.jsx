@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { LayoutGrid, Fish, ChefHat } from 'lucide-react'
-import { daftarProduk } from '../../data/produk'
+import { useProduk } from '../../context/ProdukContext'
 import FilterBar from './FilterBar'
 import KartuProduk from './KartuProduk'
 
@@ -11,6 +11,7 @@ const kategoriDasar = [
 ]
 
 export default function KatalogProduk() {
+  const { produk: daftarProduk } = useProduk()
   const [search, setSearch] = useState('')
   const [kategori, setKategori] = useState('semua')
   const [urutan, setUrutan] = useState('rekomendasi')

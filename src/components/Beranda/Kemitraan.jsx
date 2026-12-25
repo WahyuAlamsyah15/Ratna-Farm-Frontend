@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Gem, CircleCheck, ScrollText, Truck, MessageSquareText, ArrowRight, Container } from 'lucide-react'
+import { WA_LINK, WA_TAMPIL } from '../../data/kontak'
 
 const keunggulan = [
   { icon: CircleCheck, text: 'Harga Khusus Grosir' },
@@ -37,13 +38,13 @@ export default function Kemitraan() {
 
           <div className="mt-6 flex flex-wrap gap-3">
             <a
-              href="https://wa.me/6282129818323"
+              href={WA_LINK}
               target="_blank"
               rel="noreferrer"
               className="flex items-center gap-2 rounded-lg bg-chateau px-4 py-2.5 font-jakarta text-xs font-bold text-white hover:brightness-110"
             >
               <MessageSquareText size={15} />
-              Konsultasi via WhatsApp (082129818323)
+              Konsultasi via WhatsApp{WA_TAMPIL ? ` (${WA_TAMPIL})` : ''}
             </a>
             <Link
               to="/kemitraan"

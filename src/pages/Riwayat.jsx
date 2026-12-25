@@ -1,17 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { ShoppingBag, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { usePesanan } from '../context/PesananContext'
-import { cariProduk } from '../data/produk'
+import { useProduk } from '../context/ProdukContext'
+import { ambilRiwayatPelangganApi, pakaiApi } from '../utils/api'
 import { WA_LINK } from '../data/kontak'
 import RingkasanRiwayat from '../components/Riwayat/RingkasanRiwayat'
 import FilterRiwayat from '../components/Riwayat/FilterRiwayat'
 import KartuPesanan from '../components/Riwayat/KartuPesanan'
 
-const UKURAN = 3 // jumlah pesanan per halaman
+const UKURAN = 3
 
-// Lima status pesanan dari analisis, plus "Semua"
 const CHIP = [
   ['semua', 'Semua'],
   ['baru', 'Baru'],
@@ -22,17 +22,38 @@ const CHIP = [
 ]
 
 export default function Riwayat() {
-  const { pengguna } = useAuth()
+  const { pengguna, token } = useAuth()
   const { semua } = usePesanan()
+  const { cariProduk } = useProduk()
+  const [pesananServer, setPesananServer] = useState(null)
+  const [memuat, setMemuat] = useState(Boolean(pakaiApi && token))
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('semua')
   const [urut, setUrut] = useState('terbaru')
   const [halaman, setHalaman] = useState(1)
 
-  // Riwayat hanya untuk pelanggan yang login
+  useEffect(() => {
+    if (!pakaiApi || !token) {
+      setPesananServer(null)
+      setMemuat(false)
+      return
+    }
+    const ctrl = new AbortController()
+    setMemuat(true)
+    ambilRiwayatPelangganApi(token, ctrl.signal)
+      .then((rows) => setPesananServer(rows))
+      .catch((err) => {
+        if (err.name !== 'AbortError') setPesananServer([])
+      })
+      .finally(() => setMemuat(false))
+    return () => ctrl.abort()
+  }, [token])
+
   if (!pengguna) return <Navigate to="/masuk" state={{ dari: '/riwayat' }} replace />
 
-  const milik = semua.filter((p) => p.pemilik === pengguna.email)
+  const milik = pakaiApi
+    ? (pesananServer ?? [])
+    : semua.filter((p) => p.pemilik === pengguna.email)
   const hitung = (s) => (s === 'semua' ? milik.length : milik.filter((p) => p.status === s).length)
 
   const aktif = milik.filter((p) => ['baru', 'proses', 'pengiriman'].includes(p.status)).length
@@ -48,7 +69,7 @@ export default function Riwayat() {
       (p) =>
         !kata ||
         p.kode.toLowerCase().includes(kata) ||
-        p.items.some((i) => cariProduk(i.slug)?.nama.toLowerCase().includes(kata)),
+        p.items.some((i) => (cariProduk(i.slug)?.nama ?? i.nama ?? '').toLowerCase().includes(kata)),
     )
   const urutan = [...tersaring].sort((a, b) =>
     urut === 'terbaru' ? new Date(b.dibuat) - new Date(a.dibuat) : new Date(a.dibuat) - new Date(b.dibuat),
@@ -59,7 +80,6 @@ export default function Riwayat() {
   const awal = (hal - 1) * UKURAN
   const tampil = urutan.slice(awal, awal + UKURAN)
 
-  // Mengganti pencarian, filter, atau urutan selalu kembali ke halaman 1
   const ganti = (fungsi) => (nilai) => {
     fungsi(nilai)
     setHalaman(1)
@@ -105,7 +125,11 @@ export default function Riwayat() {
         </div>
 
         <div className="mt-5 space-y-5">
-          {tampil.length === 0 ? (
+          {memuat ? (
+            <p className="rounded-2xl bg-white p-8 text-center font-inter text-sm text-mako shadow-sm">
+              Memuat riwayat pesanan...
+            </p>
+          ) : tampil.length === 0 ? (
             <p className="rounded-2xl bg-white p-8 text-center font-inter text-sm text-mako shadow-sm">
               {milik.length === 0
                 ? 'Belum ada pesanan di akun ini. Pesanan yang Anda buat saat sudah login akan muncul di sini.'

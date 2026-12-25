@@ -9,12 +9,12 @@ const kartuAtas = [
   {
     icon: Recycle,
     title: 'Hemat Pakan (Limbah Jadi Flok)',
-    desc: 'Limbah sisa pakan diubah oleh konsorsium bakteri probiotik menjadi flok kaya protein mikroskopis yang menjadi cemilan sehat dan bergizi untuk ikan.',
+    desc: 'Limbah sisa pakan diubah oleh konsorsium bakteri probiotik menjadi flok kaya protein mikroskopis yang menjadi nutrisi alami bagi ikan.',
   },
   {
     icon: Waves,
     title: 'Hemat Air & Ekosistem Seimbang',
-    desc: 'Sirkulasi tertutup minim pergantian air menjaga parameter fisika-kimia tetap ideal, mereduksi stres biologis pada ikan secara signifikan.',
+    desc: 'Sirkulasi tertutup minim pergantian air menjaga parameter fisika-kimia tetap ideal dan mengurangi stres biologis pada ikan.',
   },
 ]
 
@@ -27,44 +27,46 @@ const kartuBawah = [
   {
     icon: Fish,
     title: 'Daging Tebal, Bersih & 100% Bebas Bau Tanah',
-    desc: 'Karena tidak bersentuhan dengan lumpur dasar kolam galian tradisional, rasa alami ikan nila merah Ratna Farm menjadi gurih murni, kenyal padat, dan higienis.',
+    desc: 'Karena tidak bersentuhan dengan lumpur dasar kolam tradisional, rasa alami ikan nila merah Ratna Farm menjadi gurih murni, kenyal padat, dan higienis.',
   },
 ]
 
-function Kartu({ icon: Icon, title, desc, bgClass, titleClass, iconClass }) {
+function Kartu({ icon: Icon, title, desc, bgClass, iconClass }) {
   return (
-    <div className={`rounded-2xl p-5 shadow-sm ${bgClass}`}>
-      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white">
-        <Icon size={18} className={iconClass} />
+    <div className={`rounded-2xl p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${bgClass}`}>
+      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white shadow-xs">
+        <Icon size={19} className={iconClass} />
       </span>
-      <h3 className={`mt-4 font-jakarta text-sm font-bold ${titleClass}`}>{title}</h3>
-      <p className="mt-1 font-inter text-[11px] leading-relaxed text-white">{desc}</p>
+      <h3 className="mt-4 font-jakarta text-base font-bold text-white">{title}</h3>
+      <p className="mt-2 font-inter text-xs leading-relaxed text-white/90">{desc}</p>
     </div>
   )
 }
 
 export default function Keunggulan() {
   return (
-    <section className="bg-zumthor py-16">
+    <section className="bg-zumthor py-12 sm:py-16">
       <div className="mx-auto max-w-7xl px-4 md:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <h2 className="font-jakarta text-2xl font-extrabold text-zodiac md:text-3xl">
+          <p className="font-jakarta text-xs font-bold uppercase tracking-wide text-pelorous">
+            Keunggulan Bioflok
+          </p>
+          <h2 className="mt-1.5 font-jakarta text-2xl font-extrabold text-zodiac md:text-3xl">
             Mengapa Ikan Nila Ratna Farm Lebih Unggul?
           </h2>
-          <p className="mt-3 font-inter text-sm text-mako">
+          <p className="mt-3 font-inter text-sm leading-relaxed text-mako">
             Sistem bioflok menciptakan mikroorganisme menguntungkan yang menjaga air senantiasa
             bersih dan kaya nutrisi bagi ikan nila merah kami.
           </p>
         </div>
 
-        <div className="mt-10 grid gap-4 md:grid-cols-3">
+        <div className="mt-8 grid gap-4 md:mt-10 md:grid-cols-3">
           {kartuAtas.map((k) => (
             <Kartu
               key={k.title}
               {...k}
-              bgClass="bg-linear-to-br from-pelorous to-[#1f7f98]"
-              titleClass="text-zodiac"
-              iconClass="text-pelorous"
+              bgClass="bg-linear-to-br from-[#238fa3] to-[#145e78]"
+              iconClass="text-[#1f7f98]"
             />
           ))}
         </div>
@@ -75,7 +77,6 @@ export default function Keunggulan() {
               key={k.title}
               {...k}
               bgClass="bg-linear-to-br from-zodiac via-[#0a4a86] to-[#0b69a6]"
-              titleClass="text-pelorous"
               iconClass="text-zodiac"
             />
           ))}

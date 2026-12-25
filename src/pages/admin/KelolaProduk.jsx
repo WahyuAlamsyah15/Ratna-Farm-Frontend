@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Pencil, Trash2, Link2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, Link2, X } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
 import { fotoProduk, STOK_MENIPIS_KG } from '../../data/adminData'
 import { rupiah } from '../../utils/format'
@@ -9,10 +9,9 @@ import {
 
 const KOSONG = {
   nama: '', kategori: 'fresh', varian: 'SEGAR', harga_per_kg: '', foto_url: '', deskripsi: '',
-  status: 'AKTIF', stok_kg: '', lama_po_hari: 1, id_produk_sumber: '',
+  status: 'AKTIF', stok_kg: '', lama_po_hari: 1, id_produk_sumber: '', paket_harga: [],
 }
 
-// Kolom stok yang bisa diubah langsung; tersimpan saat kolom ditinggalkan / tekan Enter
 function StokInput({ nilai, onSimpan }) {
   const [isi, setIsi] = useState(String(nilai))
   const [asal, setAsal] = useState(nilai)
@@ -44,17 +43,44 @@ function StokInput({ nilai, onSimpan }) {
 }
 
 function FormProduk({ awal, produkSegar, onSimpan, onTutup }) {
-  const [f, setF] = useState(awal)
+  const [f, setF] = useState({ ...awal, paket_harga: awal.paket_harga ?? [] })
   const [galat, setGalat] = useState('')
   const marinasi = f.varian === 'MARINASI'
 
   const ubah = (e) => setF({ ...f, [e.target.name]: e.target.value })
+
+  function tambahPaket() {
+    setF({
+      ...f,
+      paket_harga: [...f.paket_harga, { jenis: 'GROSIR', berat_kg: '', harga_paket: '' }],
+    })
+  }
+
+  function ubahPaket(idx, key, val) {
+    setF({
+      ...f,
+      paket_harga: f.paket_harga.map((pk, i) => (i === idx ? { ...pk, [key]: val } : pk)),
+    })
+  }
+
+  function hapusPaket(idx) {
+    setF({ ...f, paket_harga: f.paket_harga.filter((_, i) => i !== idx) })
+  }
 
   function kirim(e) {
     e.preventDefault()
     if (f.nama.trim().length < 3) return setGalat('Nama produk minimal 3 karakter.')
     if (!(Number(f.harga_per_kg) > 0)) return setGalat('Harga per kg harus lebih dari 0.')
     if (marinasi && !f.id_produk_sumber) return setGalat('Pilih produk segar sebagai sumber stok marinasi.')
+    const beratSet = new Set()
+    for (const pk of f.paket_harga) {
+      if (!(Number(pk.berat_kg) >= 1) || !(Number(pk.harga_paket) > 0)) {
+        return setGalat('Setiap paket harga wajib punya berat >= 1 kg dan harga > 0.')
+      }
+      const key = Number(pk.berat_kg).toFixed(2)
+      if (beratSet.has(key)) return setGalat(`Berat paket ${pk.berat_kg} kg tidak boleh duplikat.`)
+      beratSet.add(key)
+    }
     onSimpan({ ...f, nama: f.nama.trim() })
   }
 
@@ -109,6 +135,62 @@ function FormProduk({ awal, produkSegar, onSimpan, onTutup }) {
         </Isian>
       )}
 
+      {/* Pengelolaan Paket Harga (Eceran / Grosir) sesuai tabel paket_harga */}
+      <div className="rounded-xl border border-zumthor p-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-jakarta text-xs font-bold text-zodiac">Paket Harga (Opsional)</span>
+          <button
+            type="button"
+            onClick={tambahPaket}
+            className="inline-flex items-center gap-1 rounded-md bg-zumthor px-2.5 py-1 font-jakarta text-[11px] font-bold text-zodiac hover:bg-pelorous/20"
+          >
+            <Plus size={12} /> Tambah Paket
+          </button>
+        </div>
+        {f.paket_harga.length > 0 && (
+          <div className="mt-3 space-y-2">
+            {f.paket_harga.map((pk, idx) => (
+              <div key={idx} className="grid grid-cols-[110px_90px_minmax(0,1fr)_auto] items-center gap-2">
+                <select
+                  value={pk.jenis}
+                  onChange={(e) => ubahPaket(idx, 'jenis', e.target.value)}
+                  className={inputAdmin}
+                  aria-label="Jenis paket"
+                >
+                  <option value="ECERAN">Eceran</option>
+                  <option value="GROSIR">Grosir</option>
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.5"
+                  value={pk.berat_kg}
+                  onChange={(e) => ubahPaket(idx, 'berat_kg', e.target.value)}
+                  placeholder="Berat kg"
+                  className={inputAdmin}
+                />
+                <input
+                  type="number"
+                  min="1"
+                  value={pk.harga_paket}
+                  onChange={(e) => ubahPaket(idx, 'harga_paket', e.target.value)}
+                  placeholder="Harga paket (Rp)"
+                  className={inputAdmin}
+                />
+                <button
+                  type="button"
+                  onClick={() => hapusPaket(idx)}
+                  aria-label="Hapus paket"
+                  className="rounded-md p-1.5 text-thunderbird hover:bg-thunderbird/10"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <Isian label="URL Foto" bantuan="Kosongkan untuk memakai foto bawaan katalog.">
         <input name="foto_url" value={f.foto_url} onChange={ubah} className={inputAdmin} placeholder="https://..." />
       </Isian>
@@ -126,22 +208,22 @@ function FormProduk({ awal, produkSegar, onSimpan, onTutup }) {
 
 export default function KelolaProduk() {
   const { produk, stokTersedia, simpanProduk, hapusProduk, ubahStatusProduk, ubahStok } = useAdmin()
-  const [form, setForm] = useState(null) // null | objek produk (awal atau baru)
+  const [form, setForm] = useState(null)
   const [pesan, setPesan] = useState('')
 
   const produkSegar = produk.filter((p) => p.varian === 'SEGAR')
 
-  function hapus(p) {
+  async function hapus(p) {
     if (!window.confirm(`Hapus produk "${p.nama}"?`)) return
-    const hasil = hapusProduk(p.id_produk)
-    setPesan(hasil.ok ? '' : hasil.pesan)
+    const hasil = await hapusProduk(p.id_produk)
+    setPesan(hasil.pesan || '')
   }
 
   return (
     <>
       <JudulHalaman
         judul="Produk & Stok"
-        deskripsi="Atur stok ikan segar dan status produk. Stok varian marinasi otomatis mengikuti stok ikan segar sumbernya."
+        deskripsi="Atur stok ikan segar, paket harga eceran/grosir, dan status produk. Stok varian marinasi otomatis mengikuti stok ikan segar sumbernya."
         aksi={
           <Tombol onClick={() => setForm({ ...KOSONG })}>
             <Plus size={14} /> Tambah Produk
@@ -170,6 +252,7 @@ export default function KelolaProduk() {
                 const marinasi = p.varian === 'MARINASI'
                 const sumber = produk.find((x) => x.id_produk === p.id_produk_sumber)
                 const stok = stokTersedia(p)
+                const jumlahPaket = (p.paket_harga || []).length
                 return (
                   <tr key={p.id_produk} className="border-b border-zumthor/60 last:border-0">
                     <td className={td}>
@@ -178,7 +261,12 @@ export default function KelolaProduk() {
                         <div className="min-w-0">
                           <p className="font-jakarta text-xs font-bold text-zodiac">{p.nama}</p>
                           <div className="mt-1 flex flex-wrap gap-1.5">
-                            <Lencana tone={marinasi ? 'toska' : 'biru'}>{marinasi ? `Marinasi · PO ${p.lama_po_hari} hari` : 'Segar'}</Lencana>
+                            <Lencana tone={marinasi ? 'toska' : 'biru'}>
+                              {marinasi ? `Marinasi · PO ${p.lama_po_hari} hari` : 'Segar'}
+                            </Lencana>
+                            {jumlahPaket > 0 && (
+                              <Lencana tone="abu">{jumlahPaket} paket</Lencana>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -233,8 +321,12 @@ export default function KelolaProduk() {
           <FormProduk
             awal={form}
             produkSegar={produkSegar.filter((p) => p.id_produk !== form.id_produk)}
-            onSimpan={(data) => {
-              simpanProduk(data)
+            onSimpan={async (data) => {
+              const hasil = await simpanProduk(data)
+              if (hasil && !hasil.ok) {
+                setPesan(hasil.pesan)
+                return
+              }
               setForm(null)
               setPesan('')
             }}

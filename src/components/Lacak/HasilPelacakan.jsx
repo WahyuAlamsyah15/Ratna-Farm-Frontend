@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Info, Copy, Check } from 'lucide-react'
-import { cariProduk } from '../../data/produk'
+import { useProduk } from '../../context/ProdukContext'
+import { usePesanan } from '../../context/PesananContext'
+import { batalkanPesananApi, pakaiApi } from '../../utils/api'
 import { totalPesanan } from '../../data/pesanan'
 import { rupiah, tanggalPanjang, fmtKg } from '../../utils/format'
 import { daftarTahap, tahapDariStatus } from '../../utils/statusPesanan'
@@ -10,13 +12,15 @@ import BannerBayar from './BannerBayar'
 import PembayaranQris from '../Checkout/PembayaranQris'
 import CatatanPreorder from '../Produk/CatatanPreorder'
 
-export default function HasilPelacakan({ pesanan }) {
+export default function HasilPelacakan({ pesanan, onMuatUlang }) {
+  const { cariProduk } = useProduk()
+  const { perbaruiPesanan } = usePesanan()
   const [bayar, setBayar] = useState(false)
   const [tersalin, setTersalin] = useState(false)
 
   const {
     kode, dibuat, status, statusBayar, metodeTerima, isPreorder,
-    estimasi, estimasiJam, items, ongkir, jam, penerima,
+    estimasi, estimasiJam, items, ongkir, jam, penerima, qrisUrl, kedaluwarsaPada,
   } = pesanan
 
   const total = totalPesanan(pesanan)
@@ -28,6 +32,20 @@ export default function HasilPelacakan({ pesanan }) {
     navigator.clipboard?.writeText(kode)
     setTersalin(true)
     setTimeout(() => setTersalin(false), 1500)
+  }
+
+  function selesaiLunas(data) {
+    perbaruiPesanan(kode, data)
+    onMuatUlang?.()
+  }
+
+  async function batalkanDariLacak() {
+    if (pakaiApi) {
+      await batalkanPesananApi(kode, 'Dibatalkan pelanggan dari halaman Lacak Pesanan.').catch(() => {})
+    }
+    perbaruiPesanan(kode, { status: 'dibatalkan' })
+    setBayar(false)
+    onMuatUlang?.()
   }
 
   return (
@@ -71,12 +89,12 @@ export default function HasilPelacakan({ pesanan }) {
         {items.map((item) => {
           const produk = cariProduk(item.slug)
           return (
-            <div key={`${item.slug}-${item.varian}`} className="flex items-center gap-3 rounded-xl bg-zumthor/70 p-3">
+            <div key={`${item.slug}-${item.varian}-${item.idPaket ?? ''}`} className="flex items-center gap-3 rounded-xl bg-zumthor/70 p-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white font-jakarta text-[10px] font-extrabold text-zodiac">
                 {fmtKg(item.kg)}kg
               </span>
               <div className="min-w-0 flex-1">
-                <p className="font-jakarta text-xs font-bold text-zodiac">{produk.nama}</p>
+                <p className="font-jakarta text-xs font-bold text-zodiac">{produk?.nama ?? item.nama ?? item.slug}</p>
                 <p className="font-inter text-[9px] text-mako">{item.varian}</p>
               </div>
               <p className="font-jakarta text-xs font-bold text-zodiac">{rupiah(item.hargaPerKg * item.kg)}</p>
@@ -152,8 +170,15 @@ export default function HasilPelacakan({ pesanan }) {
           total={total}
           isPreorder={isPreorder === true}
           metodeTerima={metodeTerima}
-          onPantau={() => setBayar(false)}
+          qrisUrl={qrisUrl}
+          kedaluwarsaPada={kedaluwarsaPada}
+          onLunas={selesaiLunas}
+          onPantau={() => {
+            setBayar(false)
+            onMuatUlang?.()
+          }}
           onTutup={() => setBayar(false)}
+          onBatal={batalkanDariLacak}
         />
       )}
     </section>

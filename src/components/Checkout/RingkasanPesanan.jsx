@@ -1,5 +1,5 @@
-import { Info, QrCode, ShoppingBag, ArrowRight, Lock, Clock } from 'lucide-react'
-import { cariProduk } from '../../data/produk'
+import { Info, QrCode, ShoppingBag, ArrowRight, Lock, Clock, RefreshCw } from 'lucide-react'
+import { useProduk } from '../../context/ProdukContext'
 import { isMarinasi, LAMA_PO_HARI } from '../../data/stok'
 import { rupiah, fmtKg } from '../../utils/format'
 import CatatanPreorder from '../Produk/CatatanPreorder'
@@ -7,6 +7,8 @@ import CatatanPreorder from '../Produk/CatatanPreorder'
 export default function RingkasanPesanan({
   items, kgTotal, subtotal, ongkir, ketOngkir, total, sedangBuat, preorder,
 }) {
+  const { produk: semuaProduk, cariProduk } = useProduk()
+
   return (
     <aside className="rounded-2xl bg-white p-5 shadow-sm lg:sticky lg:top-24">
       <p className="font-jakarta text-[9px] font-bold uppercase tracking-wide text-mako">
@@ -19,14 +21,22 @@ export default function RingkasanPesanan({
           const produk = cariProduk(item.slug)
           return (
             <div key={item.id} className="flex items-center gap-3 rounded-xl bg-zumthor/70 p-2.5">
-              <img src={produk.image} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
+              {produk?.image ? (
+                <img src={produk.image} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
+              ) : (
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white font-jakarta text-[10px] font-extrabold text-zodiac">
+                  {fmtKg(item.kg)}kg
+                </span>
+              )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-jakarta text-[11px] font-bold text-zodiac">{produk.nama}</p>
+                <p className="truncate font-jakarta text-[11px] font-bold text-zodiac">
+                  {produk?.nama ?? item.slug}
+                </p>
                 <p className="font-inter text-[10px] text-mako">
                   {fmtKg(item.kg)} KG @ {rupiah(item.hargaPerKg)}
                 </p>
                 <p className="truncate font-inter text-[10px] text-pelorous">✓ {item.varian}</p>
-                {isMarinasi(item.slug) && (
+                {isMarinasi(item.slug, semuaProduk) && (
                   <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-pelorous/15 px-1.5 py-0.5 font-jakarta text-[9px] font-bold text-pelorous">
                     <Clock size={9} />
                     Pre-Order {LAMA_PO_HARI} Hari
@@ -54,7 +64,7 @@ export default function RingkasanPesanan({
               Ongkos Kirim <Info size={11} className="text-pelorous" />
             </dt>
             <dd className="font-jakarta font-bold text-zodiac">
-              {ongkir === null ? '-' : rupiah(ongkir)}
+              {ongkir === null ? '-' : ongkir === 0 ? 'Gratis' : rupiah(ongkir)}
             </dd>
           </div>
           <p className="mt-0.5 text-[10px] text-mako">{ketOngkir}</p>
@@ -88,11 +98,20 @@ export default function RingkasanPesanan({
       <button
         type="submit"
         disabled={sedangBuat}
-        className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-zodiac px-4 py-3 font-jakarta text-xs font-bold text-white shadow-lg hover:brightness-125 disabled:opacity-70"
+        className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-zodiac px-4 py-3 font-jakarta text-xs font-bold text-white shadow-lg transition hover:brightness-125 disabled:cursor-wait disabled:opacity-70"
       >
-        <ShoppingBag size={15} />
-        Buat Pesanan
-        <ArrowRight size={14} />
+        {sedangBuat ? (
+          <>
+            <RefreshCw size={14} className="animate-spin" />
+            Memproses Pesanan...
+          </>
+        ) : (
+          <>
+            <ShoppingBag size={15} />
+            Buat Pesanan &amp; Bayar QRIS
+            <ArrowRight size={14} />
+          </>
+        )}
       </button>
       <p className="mt-3 flex items-center justify-center gap-1.5 text-center font-inter text-[10px] text-mako">
         <Lock size={10} className="shrink-0" />

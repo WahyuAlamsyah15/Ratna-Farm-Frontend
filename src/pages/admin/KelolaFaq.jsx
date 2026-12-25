@@ -5,15 +5,25 @@ import { JudulHalaman, Kartu, Lencana, Tombol, Isian, Modal, Kosong, inputAdmin 
 
 const KOSONG = { pertanyaan: '', kata_kunci: '', jawaban: '', aktif: true }
 
-// Basis pengetahuan chatbot kemitraan (tabel basis_pengetahuan)
 export default function KelolaFaq() {
   const { faq, simpanFaq, hapusFaq, ubahAktifFaq } = useAdmin()
   const [form, setForm] = useState(null)
+  const [galat, setGalat] = useState('')
 
-  function kirim(e) {
+  async function kirim(e) {
     e.preventDefault()
-    simpanFaq({ ...form, pertanyaan: form.pertanyaan.trim(), jawaban: form.jawaban.trim(), kata_kunci: form.kata_kunci.trim() })
-    setForm(null)
+    setGalat('')
+    try {
+      await simpanFaq({
+        ...form,
+        pertanyaan: form.pertanyaan.trim(),
+        jawaban: form.jawaban.trim(),
+        kata_kunci: form.kata_kunci.trim(),
+      })
+      setForm(null)
+    } catch (err) {
+      setGalat(err.message || 'Gagal menyimpan FAQ.')
+    }
   }
 
   return (
@@ -23,6 +33,8 @@ export default function KelolaFaq() {
         deskripsi="Jawaban yang dipakai chatbot kemitraan (website dan WhatsApp). Kata kunci membantu chatbot menemukan jawaban yang tepat."
         aksi={<Tombol onClick={() => setForm({ ...KOSONG })}><Plus size={14} /> Tambah FAQ</Tombol>}
       />
+
+      {galat && <p role="alert" className="mb-4 rounded-xl bg-thunderbird/10 px-4 py-3 font-inter text-xs font-medium text-thunderbird">{galat}</p>}
 
       {faq.length === 0 ? (
         <Kartu><Kosong teks="Belum ada FAQ." /></Kartu>

@@ -1,14 +1,16 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import {
+  ambilPelangganApi,
+  daftarPelangganApi,
+  kirimOtpDaftarApi,
+  loginPelangganApi,
+  logoutPelangganApi,
+  pakaiApi,
+  setOnCustomerUnauthorized,
+} from '../utils/api'
 
-const KUNCI_AKUN = 'ratna-farm-akun'
-const KUNCI_SESI = 'ratna-farm-sesi'
-
-// SIMULASI. Akun demo + akun yang didaftarkan di browser ini.
-// Di sistem sungguhan: POST /api/auth/registrasi dan /api/auth/login ke backend,
-// dan password disimpan sebagai hash di server (tidak pernah di browser).
-const AKUN_DEMO = [
-  { id: 1, nama: 'User 1', email: 'user1@gmail.com', noWhatsapp: '+6281234567890', password: 'user12345' },
-]
+const KUNCI_USER = 'ratna-farm-pelanggan'
+const KUNCI_TOKEN = 'ratna-farm-token-pelanggan'
 
 function baca(kunci, awal) {
   try {
@@ -19,54 +21,128 @@ function baca(kunci, awal) {
   }
 }
 
+function normalisasiUser(u) {
+  if (!u) return null
+  return {
+    id: u.id_pelanggan ?? u.id,
+    id_pelanggan: u.id_pelanggan ?? u.id,
+    nama: u.nama,
+    email: u.email,
+    noWhatsapp: u.no_whatsapp ?? u.noWhatsapp ?? '',
+  }
+}
+
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
-  const [akun, setAkun] = useState(() => {
-    const t = baca(KUNCI_AKUN, [])
-    return Array.isArray(t) ? t : []
-  })
-  const [sesi, setSesi] = useState(() => baca(KUNCI_SESI, null)) // email yang sedang login
+  const [pengguna, setPengguna] = useState(() => normalisasiUser(baca(KUNCI_USER, null)))
+  const [token, setToken] = useState(() => baca(KUNCI_TOKEN, null))
+
+  const bersihkanSesi = useCallback(() => {
+    setPengguna(null)
+    setToken(null)
+    localStorage.removeItem(KUNCI_USER)
+    localStorage.removeItem(KUNCI_TOKEN)
+  }, [])
 
   useEffect(() => {
-    localStorage.setItem(KUNCI_AKUN, JSON.stringify(akun))
-  }, [akun])
+    setOnCustomerUnauthorized(bersihkanSesi)
+    return () => setOnCustomerUnauthorized(null)
+  }, [bersihkanSesi])
+
   useEffect(() => {
-    if (sesi) localStorage.setItem(KUNCI_SESI, JSON.stringify(sesi))
-    else localStorage.removeItem(KUNCI_SESI)
-  }, [sesi])
+    if (pengguna) localStorage.setItem(KUNCI_USER, JSON.stringify(pengguna))
+    else localStorage.removeItem(KUNCI_USER)
+  }, [pengguna])
 
-  const semuaAkun = [...AKUN_DEMO, ...akun]
+  useEffect(() => {
+    if (token) localStorage.setItem(KUNCI_TOKEN, JSON.stringify(token))
+    else localStorage.removeItem(KUNCI_TOKEN)
+  }, [token])
 
-  // Data pengguna yang sedang login (tanpa password), atau null
-  const ditemukan = semuaAkun.find((a) => a.email === sesi)
-  const pengguna = ditemukan
-    ? { id: ditemukan.id, nama: ditemukan.nama, email: ditemukan.email, noWhatsapp: ditemukan.noWhatsapp }
-    : null
+  // Verifikasi token pelanggan tersimpan saat aplikasi dimuat
+  useEffect(() => {
+    if (!pakaiApi || !token) return
+    const ctrl = new AbortController()
+    ambilPelangganApi(token, ctrl.signal)
+      .then((u) => {
+        if (u) setPengguna(normalisasiUser(u))
+      })
+      .catch((err) => {
+        if (err.name === 'AbortError') return
+        if (err.status === 401 || err.status === 403) bersihkanSesi()
+      })
+    return () => ctrl.abort()
+  }, [token, bersihkanSesi])
 
-  function daftar({ nama, email, noWhatsapp, password }) {
-    const em = email.trim().toLowerCase()
-    if (semuaAkun.some((a) => a.email === em)) {
-      return { ok: false, galat: 'Email sudah terdaftar. Silakan masuk.' }
+  async function kirimOtpDaftar({ nama, email, noWhatsapp, password }) {
+    if (!pakaiApi) {
+      return { ok: false, galat: 'Server belum terkonfigurasi (VITE_API_URL kosong).' }
     }
-    setAkun((lama) => [...lama, { id: Date.now(), nama: nama.trim(), email: em, noWhatsapp, password }])
-    return { ok: true }
+    try {
+      const data = await kirimOtpDaftarApi({
+        nama: nama.trim(),
+        email: email.trim().toLowerCase(),
+        no_whatsapp: noWhatsapp,
+        password,
+      })
+      return { ok: true, data }
+    } catch (err) {
+      return {
+        ok: false,
+        galat: err.message || 'Gagal mengirim kode OTP.',
+        retryAfter: err.data?.retry_after_seconds ?? null,
+      }
+    }
   }
 
-  function masuk(email, password) {
-    const em = email.trim().toLowerCase()
-    const cocok = semuaAkun.find((a) => a.email === em && a.password === password)
-    if (!cocok) return { ok: false, galat: 'Email atau password salah.' }
-    setSesi(em)
-    return { ok: true }
+  async function daftar({ nama, email, noWhatsapp, password, otp }) {
+    if (!pakaiApi) {
+      return { ok: false, galat: 'Server belum terkonfigurasi (VITE_API_URL kosong).' }
+    }
+    try {
+      await daftarPelangganApi({
+        nama: nama.trim(),
+        email: email.trim().toLowerCase(),
+        no_whatsapp: noWhatsapp,
+        password,
+        otp,
+      })
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, galat: err.message || 'Pendaftaran gagal.' }
+    }
   }
 
-  function keluar() {
-    setSesi(null)
+  async function masuk(email, password) {
+    if (!pakaiApi) {
+      return { ok: false, galat: 'Server belum terkonfigurasi (VITE_API_URL kosong).' }
+    }
+    try {
+      const data = await loginPelangganApi(email.trim().toLowerCase(), password)
+      setPengguna(normalisasiUser(data.user))
+      setToken(data.token)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, galat: err.message || 'Email atau password salah.' }
+    }
+  }
+
+  async function keluar() {
+    const aktif = token
+    bersihkanSesi()
+    if (!pakaiApi || !aktif) return
+    try {
+      await logoutPelangganApi(aktif)
+    } catch {
+      // Sesi lokal tetap dibersihkan
+    }
   }
 
   return (
-    <AuthContext.Provider value={{ pengguna, daftar, masuk, keluar }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ pengguna, token, kirimOtpDaftar, daftar, masuk, keluar }}>
+      {children}
+    </AuthContext.Provider>
   )
 }
 
