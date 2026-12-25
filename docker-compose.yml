@@ -1,0 +1,28 @@
+services:
+  fe:
+    build:
+      context: .
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+        VITE_MAPBOX_TOKEN: ${VITE_MAPBOX_TOKEN:-}
+        VITE_MAPBOX_STYLE: ${VITE_MAPBOX_STYLE:-}
+        VITE_NOMINATIM_URL: ${VITE_NOMINATIM_URL:-}
+        VITE_WA_NOMOR: ${VITE_WA_NOMOR:-}
+        VITE_WA_TAMPIL: ${VITE_WA_TAMPIL:-}
+        VITE_FARM_LAT: ${VITE_FARM_LAT:-}
+        VITE_FARM_LNG: ${VITE_FARM_LNG:-}
+        VITE_QRIS_MERCHANT: ${VITE_QRIS_MERCHANT:-}
+        VITE_QRIS_NMID: ${VITE_QRIS_NMID:-}
+        VITE_SIMULASI_PEMBAYARAN: ${VITE_SIMULASI_PEMBAYARAN:-}
+    image: ratna-farm-fe:latest
+    container_name: ratna-farm-fe
+    restart: unless-stopped
+    ports:
+      - "${FE_PORT:-5173}:80"
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
