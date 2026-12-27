@@ -6,7 +6,7 @@ import {
   menuBot, pesanAwal, balasBot, pesanLagi, pesanSelesai, pesanTeruskan,
   pesanMintaWa, pesanWaSalah, pesanBatal, pesanTerkirim,
 } from '../../data/bot'
-import { kirimAlertAdmin, rapikanNomorWa } from '../../utils/alertAdmin'
+import { rapikanNomorWa } from '../../utils/alertAdmin'
 import { kirimEskalasiBotApi, kirimPesanBotApi, pakaiApi } from '../../utils/api'
 import { useAuth } from '../../context/AuthContext'
 import { useProduk } from '../../context/ProdukContext'
@@ -152,32 +152,31 @@ export default function PanelBot({ buka, onTutup }) {
   }, [pesan, mengetik, buka])
 
   async function kirimAlertKeServer(data) {
-    if (pakaiApi) {
-      try {
-        const res = await kirimEskalasiBotApi(
-          {
-            id_percakapan: idPercakapan.current,
-            kanal: 'WEBSITE',
-            nama: data.nama,
-            kontak: data.whatsapp,
-            ringkasan: data.pertanyaan,
-            alasan: data.alasan,
-          },
-          customerToken,
-        )
-        return { ok: true, waTerkirim: Boolean(res?.customer_wa_notified) }
-      } catch (err) {
-        if (err?.status === 429 || err?.status === 422) {
-          return { ok: false, pesanError: err.message }
-        }
-        // Fallback lokal bila server tidak terjangkau
+    if (!pakaiApi) {
+      return { ok: false, pesanError: 'Server backend belum terkonfigurasi. Silakan hubungi WhatsApp CS kami langsung.' }
+    }
+    try {
+      const res = await kirimEskalasiBotApi(
+        {
+          id_percakapan: idPercakapan.current,
+          kanal: 'WEBSITE',
+          nama: data.nama,
+          kontak: data.whatsapp,
+          ringkasan: data.pertanyaan,
+          alasan: data.alasan,
+        },
+        customerToken,
+      )
+      return { ok: true, waTerkirim: Boolean(res?.customer_wa_notified) }
+    } catch (err) {
+      return {
+        ok: false,
+        pesanError:
+          err?.status === 429 || err?.status === 422
+            ? err.message
+            : 'Tidak dapat terhubung ke server saat ini. Coba lagi beberapa saat atau hubungi WhatsApp kami langsung.',
       }
     }
-    kirimAlertAdmin({
-      ...data,
-      alasan: data.alasan === 'MINTA_DIHUBUNGI' ? 'minta' : 'tidak-terjawab',
-    })
-    return { ok: true, waTerkirim: false }
   }
 
   async function mulaiTeruskan(alasan, pertanyaan) {
@@ -251,12 +250,12 @@ export default function PanelBot({ buka, onTutup }) {
           }
         }
       } catch (err) {
-        if (err?.status === 429) {
-          return {
-            teks: err.message || 'Terlalu banyak pesan dalam waktu singkat. Coba lagi sebentar lagi ya 🙏',
-          }
+        return {
+          teks:
+            err?.status === 429
+              ? err.message || 'Terlalu banyak pesan dalam waktu singkat. Coba lagi sebentar lagi ya 🙏'
+              : 'Layanan asisten belum dapat terhubung ke server. Pastikan koneksi aktif lalu coba lagi.',
         }
-        // Lanjut fallback aturan menu lokal bila BE gagal dijangkau
       }
     }
 

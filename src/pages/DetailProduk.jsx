@@ -12,8 +12,15 @@ import PopupStok from '../components/Produk/PopupStok'
 
 export default function DetailProduk() {
   const { slug } = useParams()
-  const { cariProduk } = useProduk()
+  const { cariProduk, memuat } = useProduk()
   const produk = cariProduk(slug)
+  if (memuat && !produk) {
+    return (
+      <div className="bg-zumthor px-4 py-20 text-center font-inter text-sm text-mako">
+        Memuat detail produk...
+      </div>
+    )
+  }
   if (!produk?.detail) return <Navigate to="/produk" replace />
   return <DetailIsi produk={produk} />
 }

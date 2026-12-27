@@ -19,6 +19,14 @@ export const pesanAwal = {
 function jawaban(no, daftarProduk) {
   switch (no) {
     case 1: {
+      if (!Array.isArray(daftarProduk) || daftarProduk.length === 0) {
+        return {
+          teks: 'Katalog produk sedang diperbarui. Silakan hubungi admin untuk info stok terbaru.',
+          tautan: [{ label: 'Buka Katalog Produk', to: '/produk' }],
+          topik: 'Produk & Harga',
+          tindakLanjut: true,
+        }
+      }
       const daftar = daftarProduk
         .map((p) =>
           p.status === 'tersedia'

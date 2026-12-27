@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, SearchX } from 'lucide-react'
-import { usePesanan } from '../context/PesananContext'
+import { AlertTriangle, ArrowLeft, SearchX } from 'lucide-react'
 import { ambilPesananApi, pakaiApi } from '../utils/api'
 import FormCari from '../components/Lacak/FormCari'
 import HasilPelacakan from '../components/Lacak/HasilPelacakan'
 import BantuanKendala from '../components/Lacak/BantuanKendala'
 
-const CONTOH_OFFLINE = ['RF-88921', 'RF-87540', 'RF-88910']
 const KUNCI_TERAKHIR = 'ratna-farm-lacak-terakhir'
 
 function bacaTerakhir() {
@@ -21,12 +19,12 @@ function bacaTerakhir() {
 
 export default function LacakPesanan() {
   const [params, setParams] = useSearchParams()
-  const { cariPesanan } = usePesanan()
 
   const kode = params.get('kode') ?? ''
   const [nilai, setNilai] = useState(kode ? `#${kode}` : '')
   const [pesananApi, setPesananApi] = useState(null)
   const [memuat, setMemuat] = useState(false)
+  const [galat, setGalat] = useState('')
   const [riwayatKode, setRiwayatKode] = useState(bacaTerakhir)
 
   const simpanRiwayat = useCallback((k) => {
@@ -39,18 +37,28 @@ export default function LacakPesanan() {
 
   const muatPesanan = useCallback(
     (signal) => {
-      if (!kode || !pakaiApi) {
+      if (!kode) {
         setPesananApi(null)
+        setGalat('')
+        return
+      }
+      if (!pakaiApi) {
+        setPesananApi(null)
+        setGalat('Server backend (VITE_API_URL) belum terkonfigurasi.')
         return
       }
       setMemuat(true)
+      setGalat('')
       ambilPesananApi(kode, signal)
         .then((d) => {
           setPesananApi(d)
           if (d?.kode) simpanRiwayat(d.kode)
         })
         .catch((err) => {
-          if (err.name !== 'AbortError') setPesananApi(null)
+          if (err.name !== 'AbortError') {
+            setPesananApi(null)
+            setGalat(err.message || 'Tidak dapat terhubung ke server backend.')
+          }
         })
         .finally(() => setMemuat(false))
     },
@@ -63,8 +71,7 @@ export default function LacakPesanan() {
     return () => ctrl.abort()
   }, [muatPesanan])
 
-  const pesanan = kode ? (pesananApi ?? (!pakaiApi ? cariPesanan(kode) : null)) : null
-  const daftarCepat = pakaiApi ? riwayatKode : CONTOH_OFFLINE
+  const pesanan = kode ? pesananApi : null
 
   function cari(e) {
     e.preventDefault()
@@ -96,9 +103,9 @@ export default function LacakPesanan() {
             nilai={nilai}
             onNilai={setNilai}
             onCari={cari}
-            contoh={daftarCepat}
+            contoh={riwayatKode}
             onContoh={pakaiContoh}
-            labelContoh={pakaiApi ? 'Terakhir Dilacak:' : 'Contoh Cepat:'}
+            labelContoh="Terakhir Dilacak:"
           />
         </div>
 
@@ -114,10 +121,33 @@ export default function LacakPesanan() {
               <div className="h-24 rounded-xl bg-zumthor" />
             </div>
           )}
-          {!memuat && pesanan && (
+          {!memuat && galat && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-white p-6 shadow-sm"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle size={20} className="mt-0.5 shrink-0 text-thunderbird" />
+                <div>
+                  <p className="font-jakarta text-sm font-extrabold text-zodiac">
+                    Tidak dapat terhubung ke server
+                  </p>
+                  <p className="mt-1 font-inter text-xs text-mako">{galat}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => muatPesanan()}
+                className="rounded-lg bg-zodiac px-3 py-1.5 font-jakarta text-xs font-bold text-white"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+          {!memuat && !galat && pesanan && (
             <HasilPelacakan pesanan={pesanan} onMuatUlang={() => muatPesanan()} />
           )}
-          {!memuat && kode && !pesanan && (
+          {!memuat && !galat && kode && !pesanan && (
             <div className="flex items-start gap-3 rounded-2xl bg-white p-6 shadow-sm">
               <SearchX size={20} className="mt-0.5 shrink-0 text-thunderbird" />
               <div>

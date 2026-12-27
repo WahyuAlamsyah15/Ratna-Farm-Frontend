@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, ClipboardList, Package, ChartColumn, BellRing, BookOpen,
-  LogOut, Menu, X, ExternalLink,
+  LogOut, Menu, X, ExternalLink, RefreshCw, AlertTriangle,
 } from 'lucide-react'
 import logo from '../../assets/logo.png'
 import { useAdminAuth } from '../../context/AdminAuthContext'
@@ -48,6 +48,7 @@ function Sidebar({ onPilih }) {
 
 export default function AdminLayout() {
   const { admin, keluarAdmin } = useAdminAuth()
+  const { galatMuat, memuatAdmin, muatSemuaAdmin } = useAdmin()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [buka, setBuka] = useState(false)
@@ -117,6 +118,26 @@ export default function AdminLayout() {
         </header>
 
         <main className="mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-8">
+          {galatMuat && (
+            <div
+              role="alert"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-thunderbird/20 bg-thunderbird/10 px-4 py-3 font-inter text-xs font-medium text-thunderbird"
+            >
+              <span className="flex items-center gap-2">
+                <AlertTriangle size={15} className="shrink-0" />
+                {galatMuat}
+              </span>
+              <button
+                type="button"
+                disabled={memuatAdmin}
+                onClick={() => muatSemuaAdmin()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-zodiac px-3 py-1.5 font-jakarta text-[11px] font-bold text-white hover:brightness-125 disabled:opacity-60"
+              >
+                <RefreshCw size={12} className={memuatAdmin ? 'animate-spin' : ''} />
+                {memuatAdmin ? 'Memuat...' : 'Muat Ulang'}
+              </button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

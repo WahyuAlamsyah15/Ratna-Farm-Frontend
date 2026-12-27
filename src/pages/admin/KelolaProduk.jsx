@@ -85,10 +85,13 @@ function StokInput({ nilai, onSimpan }) {
     setAsal(nilai)
     setIsi(String(nilai))
   }
-  function simpan() {
+  async function simpan() {
     const angka = Number(isi)
     if (Number.isNaN(angka) || angka < 0) return setIsi(String(nilai))
-    if (angka !== nilai) onSimpan(angka)
+    if (angka !== nilai) {
+      const res = await onSimpan(angka)
+      if (res && !res.ok) setIsi(String(nilai))
+    }
   }
   return (
     <div className="flex items-center gap-1.5">
@@ -451,7 +454,14 @@ export default function KelolaProduk() {
                         </p>
                       ) : (
                         <div>
-                          <StokInput nilai={p.stok_kg ?? 0} onSimpan={(kg) => ubahStok(p.id_produk, kg)} />
+                          <StokInput
+                            nilai={p.stok_kg ?? 0}
+                            onSimpan={async (kg) => {
+                              const res = await ubahStok(p.id_produk, kg)
+                              setPesan(res && !res.ok ? res.pesan : '')
+                              return res
+                            }}
+                          />
                           {stok <= STOK_MENIPIS_KG && (
                             <p className={`mt-1 text-[10px] font-bold ${stok === 0 ? 'text-thunderbird' : 'text-amber-600'}`}>
                               {stok === 0 ? 'Stok habis' : 'Stok menipis'}
@@ -462,7 +472,13 @@ export default function KelolaProduk() {
                     </td>
                     <td className={td}>
                       <button
-                        onClick={() => ubahStatusProduk(p.id_produk, p.status === 'AKTIF' ? 'HABIS' : 'AKTIF')}
+                        onClick={async () => {
+                          const res = await ubahStatusProduk(
+                            p.id_produk,
+                            p.status === 'AKTIF' ? 'HABIS' : 'AKTIF',
+                          )
+                          setPesan(res && !res.ok ? res.pesan : '')
+                        }}
                         aria-label={`Ubah status ${p.nama}`}
                         title="Klik untuk mengubah status"
                       >

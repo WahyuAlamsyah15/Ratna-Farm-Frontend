@@ -1,96 +1,90 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Package } from 'lucide-react'
+import logo from '../assets/logo.png'
 import { daftarProduk as katalogDasar } from '../data/produk'
 import { ambilDaftarProduk, pakaiApi } from '../utils/api'
 
 const ProdukContext = createContext(null)
 
-// Menggabungkan data server (termasuk stok_tersedia_kg & paket_harga) dengan metadata tampilan lokal
-function gabungProduk(apiList) {
-  const hasil = katalogDasar.map((p) => ({
-    ...p,
-    detail: p.detail
-      ? {
-          ...p.detail,
-          eceran: p.detail.eceran.map((e) => ({ ...e })),
-          grosir: p.detail.grosir.map((g) => ({ ...g })),
-        }
-      : undefined,
-  }))
-
-  for (const api of apiList) {
+// Hanya membangun produk yang benar-benar ada di database API.
+// katalogDasar dipakai semata-mata sebagai pelengkap metadata tampilan (ikon/highlight/foto cadangan) bila slug cocok.
+function bangunProdukDariApi(apiList) {
+  return apiList.map((api) => {
+    const template = katalogDasar.find((p) => p.slug === api.slug)
     const isi = Object.fromEntries(
       Object.entries(api).filter(([, v]) => v !== undefined && v !== null),
     )
-    const idx = hasil.findIndex((p) => p.slug === api.slug)
+    const hargaDasar = Number(api.harga ?? 0)
     const eceranApi = (api.paket_harga || []).filter((pk) => pk.jenis === 'ECERAN')
     const grosirApi = (api.paket_harga || []).filter((pk) => pk.jenis === 'GROSIR')
+    const eceran =
+      eceranApi.length > 0
+        ? eceranApi
+        : [1, 2, 5].map((kg) => ({ kg, harga: Math.round(kg * hargaDasar) }))
+    const grosir = grosirApi
+    const fotoUtama = api.image || template?.image || undefined
+    const galeri = api.image
+      ? [api.image]
+      : template?.detail?.galeri?.length
+        ? template.detail.galeri
+        : fotoUtama
+          ? [fotoUtama]
+          : [logo]
 
-    if (idx !== -1) {
-      const lokal = { ...hasil[idx], ...isi }
-      if (lokal.detail) {
-        const eceran =
-          eceranApi.length > 0
-            ? eceranApi
-            : api.harga != null
-              ? lokal.detail.eceran.map(({ kg }) => ({ kg, harga: kg * api.harga }))
-              : lokal.detail.eceran
-        const grosir = grosirApi.length > 0 ? grosirApi : lokal.detail.grosir
-        lokal.detail = {
-          ...lokal.detail,
-          eceran,
-          grosir,
-          populer: eceran.some((e) => e.kg === lokal.detail.populer)
-            ? lokal.detail.populer
-            : (eceran[0]?.kg ?? grosir[0]?.kg ?? 1),
-        }
-      }
-      hasil[idx] = lokal
-    } else {
-      const punyaPaket = eceranApi.length > 0 || grosirApi.length > 0
-      hasil.push({
-        kategori: 'lainnya',
-        status: 'tersedia',
-        meta: { ikon: Package, teks: 'Dijual per kg' },
-        deskripsi: '',
-        highlight: [],
-        hargaLabel: 'Harga',
-        satuan: '/ kg',
-        ...(punyaPaket
-          ? {
-              detail: {
-                pembuka: api.deskripsi || '',
-                sorot: '',
-                penutup: '',
-                galeri: api.image ? [api.image] : [],
-                keunggulan: [],
-                eceran: eceranApi,
-                grosir: grosirApi,
-                populer: eceranApi[0]?.kg ?? grosirApi[0]?.kg ?? 1,
-                varian: api.varian === 'MARINASI' ? 'Marinasi (Pre-Order)' : 'Ikan Segar',
-              },
-            }
-          : {}),
-        ...isi,
-      })
+    return {
+      ...(template || {}),
+      kategori: api.kategori || template?.kategori || 'lainnya',
+      status: api.status || 'tersedia',
+      meta: template?.meta ?? {
+        ikon: Package,
+        teks: api.varian === 'MARINASI' ? `Pre-Order ${api.lama_po_hari || 1} hari` : 'Dijual per kg',
+      },
+      deskripsi: api.deskripsi ?? template?.deskripsi ?? '',
+      highlight: template?.highlight ?? [],
+      hargaLabel: template?.hargaLabel ?? 'Harga',
+      satuan: template?.satuan ?? '/ kg',
+      ...isi,
+      image: fotoUtama,
+      detail: {
+        pembuka: api.deskripsi || template?.detail?.pembuka || '',
+        sorot: api.deskripsi ? '' : (template?.detail?.sorot ?? ''),
+        penutup: api.deskripsi ? '' : (template?.detail?.penutup ?? ''),
+        galeri,
+        keunggulan: template?.detail?.keunggulan ?? [],
+        eceran,
+        grosir,
+        populer: eceran[0]?.kg ?? grosir[0]?.kg ?? 1,
+        varian:
+          template?.detail?.varian ??
+          (api.varian === 'MARINASI' ? 'Marinasi (Pre-Order)' : 'Ikan Segar'),
+      },
     }
-  }
-  return hasil
+  })
 }
 
 export function ProdukProvider({ children }) {
-  const [produk, setProduk] = useState(katalogDasar)
+  const [produk, setProduk] = useState([])
   const [memuat, setMemuat] = useState(pakaiApi)
+  const [galat, setGalat] = useState(
+    pakaiApi ? '' : 'Server backend (VITE_API_URL) belum terkonfigurasi.',
+  )
 
   const muatUlang = useCallback(async (signal) => {
-    if (!pakaiApi) return
+    if (!pakaiApi) {
+      setProduk([])
+      setMemuat(false)
+      setGalat('Server backend (VITE_API_URL) belum terkonfigurasi.')
+      return
+    }
     setMemuat(true)
+    setGalat('')
     try {
       const apiList = await ambilDaftarProduk(signal)
-      setProduk(gabungProduk(apiList))
+      setProduk(bangunProdukDariApi(apiList))
     } catch (err) {
       if (err.name !== 'AbortError') {
-        console.warn('Gagal memuat produk dari BE_V2, memakai data lokal.', err)
+        setProduk([])
+        setGalat(err.message || 'Gagal memuat katalog produk dari server.')
       }
     } finally {
       setMemuat(false)
@@ -109,7 +103,7 @@ export function ProdukProvider({ children }) {
   )
 
   return (
-    <ProdukContext.Provider value={{ produk, memuat, muatUlang, cariProduk }}>
+    <ProdukContext.Provider value={{ produk, memuat, galat, muatUlang, cariProduk }}>
       {children}
     </ProdukContext.Provider>
   )

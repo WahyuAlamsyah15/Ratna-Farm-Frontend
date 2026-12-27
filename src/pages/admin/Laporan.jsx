@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Wallet, ShoppingBag, Receipt } from 'lucide-react'
-import { useAdmin } from '../../context/AdminContext'
 import { useAdminAuth } from '../../context/AdminAuthContext'
 import { ambilLaporanAdminApi, pakaiApi } from '../../utils/api'
-import { susunLaporan } from '../../utils/laporan'
 import { rupiah } from '../../utils/format'
 import { JudulHalaman, Kartu, KartuAngka, Kosong, WadahTabel, th, td } from '../../components/Admin/ui'
 
@@ -51,24 +49,37 @@ function GrafikTren({ deret }) {
 }
 
 export default function Laporan() {
-  const { pesanan } = useAdmin()
   const { token } = useAdminAuth()
   const [periode, setPeriode] = useState('harian')
   const [laporanServer, setLaporanServer] = useState(null)
+  const [galat, setGalat] = useState('')
 
   useEffect(() => {
-    if (!pakaiApi || !token) return
+    if (!pakaiApi || !token) {
+      setLaporanServer(null)
+      if (!pakaiApi) setGalat('Server backend (VITE_API_URL) belum terkonfigurasi.')
+      return
+    }
     const ctrl = new AbortController()
+    setGalat('')
     ambilLaporanAdminApi(token, periode, ctrl.signal)
       .then((data) => setLaporanServer(data))
       .catch((err) => {
-        if (err.name !== 'AbortError') setLaporanServer(null)
+        if (err.name !== 'AbortError') {
+          setLaporanServer(null)
+          setGalat(err.message || 'Gagal memuat laporan penjualan dari server.')
+        }
       })
     return () => ctrl.abort()
   }, [token, periode])
 
-  const laporanLokal = useMemo(() => susunLaporan(pesanan, periode), [pesanan, periode])
-  const laporan = pakaiApi && laporanServer ? laporanServer : laporanLokal
+  const laporan = laporanServer ?? {
+    totalPendapatan: 0,
+    jumlahPesanan: 0,
+    rataRata: 0,
+    deret: [],
+    terlaris: [],
+  }
   const keterangan = periode === 'harian' ? '14 hari terakhir' : '6 bulan terakhir'
 
   return (
@@ -94,6 +105,12 @@ export default function Laporan() {
           </div>
         }
       />
+
+      {galat && (
+        <p role="alert" className="mb-4 rounded-xl bg-thunderbird/10 px-4 py-3 font-inter text-xs font-medium text-thunderbird">
+          {galat}
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <KartuAngka ikon={Wallet} label="Total pendapatan" nilai={rupiah(laporan.totalPendapatan)} catatan={keterangan} warna="bg-chateau" />

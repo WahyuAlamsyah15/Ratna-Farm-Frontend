@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ShoppingBag, CircleCheck } from 'lucide-react'
+import { ShoppingBag, CircleCheck, Fish } from 'lucide-react'
 import { useKeranjang } from '../../context/KeranjangContext'
 import { useProduk } from '../../context/ProdukContext'
 import { cekStok, isMarinasi } from '../../data/stok'
@@ -74,11 +74,17 @@ export default function KartuProduk({ produk }) {
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-zodiac/5 transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-zumthor">
-        <img
-          src={image}
-          alt={nama}
-          className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${tersedia ? '' : 'grayscale'}`}
-        />
+        {image ? (
+          <img
+            src={image}
+            alt={nama}
+            className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${tersedia ? '' : 'grayscale'}`}
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-zodiac/25">
+            <Fish size={44} />
+          </div>
+        )}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-black/45 to-transparent" />
         <span
           className={`absolute left-3 top-3 rounded-full px-3 py-1 font-jakarta text-[11px] font-extrabold text-white shadow-md ring-2 ring-white ${info.warna}`}

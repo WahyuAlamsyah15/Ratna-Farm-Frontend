@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { ShoppingBag, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { usePesanan } from '../context/PesananContext'
 import { useProduk } from '../context/ProdukContext'
 import { ambilRiwayatPelangganApi, pakaiApi } from '../utils/api'
 import { WA_LINK } from '../data/kontak'
@@ -23,10 +22,10 @@ const CHIP = [
 
 export default function Riwayat() {
   const { pengguna, token } = useAuth()
-  const { semua } = usePesanan()
   const { cariProduk } = useProduk()
-  const [pesananServer, setPesananServer] = useState(null)
+  const [pesananServer, setPesananServer] = useState([])
   const [memuat, setMemuat] = useState(Boolean(pakaiApi && token))
+  const [galat, setGalat] = useState('')
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('semua')
   const [urut, setUrut] = useState('terbaru')
@@ -34,16 +33,21 @@ export default function Riwayat() {
 
   useEffect(() => {
     if (!pakaiApi || !token) {
-      setPesananServer(null)
+      setPesananServer([])
       setMemuat(false)
+      if (!pakaiApi) setGalat('Server backend (VITE_API_URL) belum terkonfigurasi.')
       return
     }
     const ctrl = new AbortController()
     setMemuat(true)
+    setGalat('')
     ambilRiwayatPelangganApi(token, ctrl.signal)
       .then((rows) => setPesananServer(rows))
       .catch((err) => {
-        if (err.name !== 'AbortError') setPesananServer([])
+        if (err.name !== 'AbortError') {
+          setPesananServer([])
+          setGalat(err.message || 'Gagal memuat riwayat pesanan dari server.')
+        }
       })
       .finally(() => setMemuat(false))
     return () => ctrl.abort()
@@ -51,9 +55,7 @@ export default function Riwayat() {
 
   if (!pengguna) return <Navigate to="/masuk" state={{ dari: '/riwayat' }} replace />
 
-  const milik = pakaiApi
-    ? (pesananServer ?? [])
-    : semua.filter((p) => p.pemilik === pengguna.email)
+  const milik = pesananServer
   const hitung = (s) => (s === 'semua' ? milik.length : milik.filter((p) => p.status === s).length)
 
   const aktif = milik.filter((p) => ['baru', 'proses', 'pengiriman'].includes(p.status)).length
@@ -128,6 +130,10 @@ export default function Riwayat() {
           {memuat ? (
             <p className="rounded-2xl bg-white p-8 text-center font-inter text-sm text-mako shadow-sm">
               Memuat riwayat pesanan...
+            </p>
+          ) : galat ? (
+            <p className="rounded-2xl bg-white p-8 text-center font-inter text-sm font-semibold text-thunderbird shadow-sm">
+              {galat}
             </p>
           ) : tampil.length === 0 ? (
             <p className="rounded-2xl bg-white p-8 text-center font-inter text-sm text-mako shadow-sm">

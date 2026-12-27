@@ -116,8 +116,13 @@ export default function Checkout() {
       return
     }
 
+    if (!pakaiApi) {
+      setGalatCheckout('Server backend (VITE_API_URL) belum terkonfigurasi.')
+      return
+    }
+
     const noWa = `+62${form.whatsapp.replace(/^0/, '')}`
-    let kodeBaru = `RF-${Math.floor(10000 + Math.random() * 90000)}`
+    let kodeBaru = ''
     let totalFinal = total
     let ongkirFinal = ongkir ?? 0
     let jarakFinal = jarakKm
@@ -126,57 +131,55 @@ export default function Checkout() {
     let qrisUrl = null
     let kedaluwarsaPada = null
 
-    if (pakaiApi) {
-      setSedangKirim(true)
-      try {
-        const res = await checkoutApi(
-          {
-            nama_penerima: form.nama,
-            no_kontak: noWa,
-            catatan: form.catatan || null,
-            metode_terima: diantar ? 'DIANTAR' : 'AMBIL_SENDIRI',
-            alamat_lengkap: diantar ? alamat.alamat : null,
-            kota_kabupaten: diantar ? alamat.kota : null,
-            kode_pos: diantar ? alamat.kodePos : null,
-            latitude: diantar ? titik.lat : null,
-            longitude: diantar ? titik.lng : null,
-            metode: 'QRIS',
-            items: items.map((i) => ({
-              slug: i.slug,
-              id_paket: i.idPaket ?? null,
-              jumlah_kg: i.kg,
-            })),
-          },
-          { customerToken },
-        )
-        kodeBaru = res.id_pesanan
-        totalFinal = Number(res.total)
-        ongkirFinal = Number(res.biaya_ongkir ?? 0)
-        jarakFinal = res.jarak_km
-        isPreorderFinal = Boolean(res.is_preorder)
-        iso = res.tanggal || iso
-        kedaluwarsaPada = res.kedaluwarsa_pada ?? null
+    setSedangKirim(true)
+    try {
+      const res = await checkoutApi(
+        {
+          nama_penerima: form.nama,
+          no_kontak: noWa,
+          catatan: form.catatan || null,
+          metode_terima: diantar ? 'DIANTAR' : 'AMBIL_SENDIRI',
+          alamat_lengkap: diantar ? alamat.alamat : null,
+          kota_kabupaten: diantar ? alamat.kota : null,
+          kode_pos: diantar ? alamat.kodePos : null,
+          latitude: diantar ? titik.lat : null,
+          longitude: diantar ? titik.lng : null,
+          metode: 'QRIS',
+          items: items.map((i) => ({
+            slug: i.slug,
+            id_paket: i.idPaket ?? null,
+            jumlah_kg: i.kg,
+          })),
+        },
+        { customerToken },
+      )
+      kodeBaru = res.id_pesanan
+      totalFinal = Number(res.total)
+      ongkirFinal = Number(res.biaya_ongkir ?? 0)
+      jarakFinal = res.jarak_km
+      isPreorderFinal = Boolean(res.is_preorder)
+      iso = res.tanggal || iso
+      kedaluwarsaPada = res.kedaluwarsa_pada ?? null
 
-        // Buat QRIS asli lewat Midtrans di BE_V2 (bila server sudah terkonfigurasi Midtrans)
-        try {
-          const qris = await buatQrisApi(kodeBaru)
-          qrisUrl = qris.qris_url ?? null
-          kedaluwarsaPada = qris.kedaluwarsa_pada ?? kedaluwarsaPada
-        } catch (qErr) {
-          if (!(qErr.code === 'MIDTRANS_NOT_CONFIGURED' && SIMULASI_PEMBAYARAN)) {
-            await batalkanPesananApi(kodeBaru, 'Gagal membuat QRIS di Midtrans.').catch(() => {})
-            setGalatCheckout(qErr.message || 'Gagal membuat transaksi QRIS.')
-            setSedangKirim(false)
-            return
-          }
+      // Buat QRIS asli lewat Midtrans di BE_V2 (bila server sudah terkonfigurasi Midtrans)
+      try {
+        const qris = await buatQrisApi(kodeBaru)
+        qrisUrl = qris.qris_url ?? null
+        kedaluwarsaPada = qris.kedaluwarsa_pada ?? kedaluwarsaPada
+      } catch (qErr) {
+        if (!(qErr.code === 'MIDTRANS_NOT_CONFIGURED' && SIMULASI_PEMBAYARAN)) {
+          await batalkanPesananApi(kodeBaru, 'Gagal membuat QRIS di Midtrans.').catch(() => {})
+          setGalatCheckout(qErr.message || 'Gagal membuat transaksi QRIS.')
+          setSedangKirim(false)
+          return
         }
-      } catch (err) {
-        setGalatCheckout(err.message || 'Gagal membuat pesanan di server.')
-        setSedangKirim(false)
-        return
       }
+    } catch (err) {
+      setGalatCheckout(err.message || 'Gagal terhubung ke server untuk membuat pesanan.')
       setSedangKirim(false)
+      return
     }
+    setSedangKirim(false)
 
     const pesanan = {
       kode: kodeBaru,
