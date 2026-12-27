@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Move } from 'lucide-react'
+import { AlertCircle, MapPin, Move, RefreshCw } from 'lucide-react'
 import { config } from '../../config'
 import { TITIK_FARM } from '../../data/pengiriman'
 
@@ -44,6 +44,7 @@ export default function PetaLokasi({ titik, onPilih }) {
   const onPilihRef = useRef(onPilih)
   const sedangGeser = useRef(false)
   const [status, setStatus] = useState('memuat') // memuat | siap | gagal
+  const [percobaan, setPercobaan] = useState(0)
 
   useEffect(() => {
     onPilihRef.current = onPilih
@@ -52,9 +53,19 @@ export default function PetaLokasi({ titik, onPilih }) {
   useEffect(() => {
     let batal = false
     let map = null
+    let batasWaktu = null
+
+    const tandaiSiap = () => {
+      if (batal) return
+      clearTimeout(batasWaktu)
+      setStatus('siap')
+    }
+
+    setStatus('memuat')
     muatMapbox()
       .then((mapboxgl) => {
-        if (batal) return
+        if (batal || !wadah.current) return
+
         map = new mapboxgl.Map({
           accessToken: config.mapboxToken,
           container: wadah.current,
@@ -94,12 +105,17 @@ export default function PetaLokasi({ titik, onPilih }) {
         })
 
         map.on('click', (e) => onPilihRef.current({ lat: e.lngLat.lat, lng: e.lngLat.lng }))
+        map.once('load', tandaiSiap)
         map.on('error', (e) => {
           console.error(e.error)
-          if (e.error?.status === 401 || e.error?.status === 403) setStatus('gagal')
+          if (e.error?.status === 401 || e.error?.status === 403) {
+            clearTimeout(batasWaktu)
+            if (!batal) setStatus('gagal')
+          }
         })
         peta.current = map
-        setStatus('siap')
+        // Fallback aman bila koneksi lambat agar overlay tidak macet selamanya
+        batasWaktu = setTimeout(tandaiSiap, 10000)
       })
       .catch((err) => {
         console.error(err)
@@ -108,11 +124,12 @@ export default function PetaLokasi({ titik, onPilih }) {
 
     return () => {
       batal = true
+      clearTimeout(batasWaktu)
       map?.remove()
       peta.current = null
       penanda.current = null
     }
-  }, [])
+  }, [percobaan])
 
   useEffect(() => {
     const map = peta.current
@@ -132,24 +149,119 @@ export default function PetaLokasi({ titik, onPilih }) {
     }
   }, [titik, status])
 
+  const memuat = status === 'memuat'
+  const siap = status === 'siap'
+
   return (
     <div
       style={{ height: 300, isolation: 'isolate' }}
-      className="relative w-full overflow-hidden rounded-2xl bg-zumthor/40 ring-1 ring-zodiac/10"
+      aria-busy={memuat}
+      className="relative w-full overflow-hidden rounded-2xl bg-[#edf2f7] ring-1 ring-zodiac/10"
     >
-      <div ref={wadah} className="h-full w-full" />
+      <div
+        ref={wadah}
+        className={`h-full w-full transition-opacity duration-500 ${siap ? 'opacity-100' : 'opacity-0'}`}
+      />
 
-      {status === 'siap' && (
+      {siap && (
         <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 font-inter text-[11px] font-medium text-zodiac shadow-md backdrop-blur-xs">
           <Move size={12} className="shrink-0 text-pelorous" />
           <span>{titik ? 'Geser pin biru atau klik peta untuk presisi titik' : 'Klik peta untuk menandai titik pengantaran'}</span>
         </div>
       )}
 
-      {status !== 'siap' && (
-        <p className="absolute inset-0 flex items-center justify-center p-4 text-center font-inter text-xs text-mako">
-          {status === 'memuat' ? 'Memuat peta Mapbox...' : 'Peta belum dapat dimuat. Periksa VITE_MAPBOX_TOKEN di .env.'}
-        </p>
+      {/* Blurred map preview yang otomatis memudar mulus saat peta asli selesai fokus */}
+      <div
+        aria-hidden={!memuat}
+        className={`absolute inset-0 z-20 flex flex-col items-center justify-center transition-all duration-500 ${
+          memuat ? 'scale-100 opacity-100' : 'pointer-events-none scale-105 opacity-0'
+        }`}
+      >
+        <svg
+          viewBox="0 0 600 300"
+          preserveAspectRatio="xMidYMid slice"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-110 animate-pulse blur-[4px]"
+        >
+          <rect width="600" height="300" fill="#eef3f8" />
+          {/* Area taman & ruang hijau */}
+          <path d="M25 25 L145 18 L160 95 L40 110 Z" fill="#d5eedb" />
+          <path d="M410 170 L555 150 L580 265 L430 275 Z" fill="#d5eedb" />
+          <circle cx="290" cy="65" r="34" fill="#d8f0de" />
+          {/* Aliran sungai / danau */}
+          <path
+            d="M-20 230 C110 215, 195 165, 290 190 C385 215, 470 115, 620 95"
+            fill="none"
+            stroke="#c2e2f2"
+            strokeWidth="22"
+            strokeLinecap="round"
+          />
+          {/* Blok bangunan ringan */}
+          <rect x="195" y="110" width="52" height="34" rx="6" fill="#e1e8f0" />
+          <rect x="330" y="95" width="66" height="40" rx="6" fill="#e1e8f0" />
+          <rect x="85" y="160" width="70" height="44" rx="6" fill="#e1e8f0" />
+          <rect x="260" y="215" width="84" height="44" rx="6" fill="#e1e8f0" />
+          {/* Jalan sekunder */}
+          <path
+            d="M0 78 L600 112 M0 155 L600 142 M130 0 L175 300 M325 0 L295 300 M470 0 L435 300"
+            stroke="#ffffff"
+            strokeWidth="6"
+            fill="none"
+          />
+          {/* Jalan arteri & tol utama */}
+          <path
+            d="M-10 275 C140 200, 260 145, 405 110 C485 90, 545 45, 610 25"
+            stroke="#fde293"
+            strokeWidth="9"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M-10 40 C160 85, 295 130, 610 235"
+            stroke="#ffffff"
+            strokeWidth="10"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </svg>
+
+        <div className="pointer-events-none absolute inset-0 bg-white/25 backdrop-blur-[2px]" />
+
+        <div className="relative flex flex-col items-center gap-2.5">
+          <span className="relative flex h-12 w-12 items-center justify-center">
+            <span className="absolute inset-0 animate-ping rounded-full bg-pelorous/30" />
+            <span className="relative flex h-10 w-10 items-center justify-center rounded-full bg-zodiac text-white shadow-lg ring-4 ring-white/90">
+              <MapPin size={18} />
+            </span>
+          </span>
+          <span className="rounded-full bg-white/90 px-3.5 py-1 font-jakarta text-[11px] font-bold text-zodiac shadow-md ring-1 ring-zodiac/10 backdrop-blur-md">
+            Memuat peta...
+          </span>
+        </div>
+      </div>
+
+      {/* Tampilan error rapi dengan tombol muat ulang */}
+      {status === 'gagal' && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-zumthor/70 p-4 backdrop-blur-[2px]">
+          <div className="flex max-w-xs flex-col items-center rounded-2xl bg-white px-5 py-4 text-center shadow-lg ring-1 ring-thunderbird/15">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-thunderbird/10 text-thunderbird">
+              <AlertCircle size={19} />
+            </span>
+            <p className="mt-2.5 font-jakarta text-xs font-bold text-zodiac">
+              Peta belum dapat dimuat
+            </p>
+            <p className="mt-1 font-inter text-[11px] leading-relaxed text-mako">
+              Periksa koneksi internet Anda atau coba muat ulang peta. Anda tetap bisa mencari alamat di kolom atas.
+            </p>
+            <button
+              type="button"
+              onClick={() => setPercobaan((n) => n + 1)}
+              className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-zodiac px-3.5 py-2 font-jakarta text-[11px] font-bold text-white transition hover:brightness-125"
+            >
+              <RefreshCw size={12} />
+              Muat Ulang Peta
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )

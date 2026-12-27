@@ -26,6 +26,7 @@ export default function FormAlamat({
   const [indeksAktif, setIndeksAktif] = useState(-1)
   const [statusCari, setStatusCari] = useState('diam') // diam | mencari | kosong | gagal
   const [memuatTitik, setMemuatTitik] = useState(false)
+  const [sedangGps, setSedangGps] = useState(false)
   const [labelTitik, setLabelTitik] = useState('')
   const [lokasiGagal, setLokasiGagal] = useState(false)
 
@@ -121,13 +122,22 @@ export default function FormAlamat({
   }
 
   function lokasiSaya() {
+    if (sedangGps) return
     if (!navigator.geolocation) {
       setLokasiGagal(true)
       return
     }
+    setLokasiGagal(false)
+    setSedangGps(true)
     navigator.geolocation.getCurrentPosition(
-      (pos) => pilihManual({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => setLokasiGagal(true),
+      (pos) => {
+        setSedangGps(false)
+        pilihManual({ lat: pos.coords.latitude, lng: pos.coords.longitude })
+      },
+      () => {
+        setSedangGps(false)
+        setLokasiGagal(true)
+      },
       { enableHighAccuracy: true, timeout: 10000 },
     )
   }
@@ -245,11 +255,16 @@ export default function FormAlamat({
 
             <button
               type="button"
+              disabled={sedangGps}
               onClick={lokasiSaya}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zodiac px-4 py-2.5 font-jakarta text-xs font-bold text-white hover:brightness-125"
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-zodiac px-4 py-2.5 font-jakarta text-xs font-bold text-white transition hover:brightness-125 disabled:cursor-wait disabled:opacity-70"
             >
-              <LocateFixed size={14} />
-              Lokasi Saya
+              {sedangGps ? (
+                <RefreshCw size={14} className="animate-spin" />
+              ) : (
+                <LocateFixed size={14} />
+              )}
+              {sedangGps ? 'Mencari GPS...' : 'Lokasi Saya'}
             </button>
           </div>
           {lokasiGagal && (

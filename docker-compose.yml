@@ -1,3 +1,5 @@
+name: ratna-farm
+
 services:
   fe:
     build:
