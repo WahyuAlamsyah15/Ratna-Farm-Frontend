@@ -47,6 +47,7 @@ export function KeranjangProvider({ children }) {
   const { token: customerToken } = useAuth()
   const [cartSession, setCartSession] = useState(bacaCartSession)
   const [items, setItems] = useState([])
+  const [memuat, setMemuat] = useState(pakaiApi)
   // Simpan ID item yang TIDAK dicentang agar semua item baru otomatis terpilih
   const [takTerpilih, setTakTerpilih] = useState([])
 
@@ -66,13 +67,20 @@ export function KeranjangProvider({ children }) {
   useEffect(() => {
     if (!pakaiApi) {
       setItems([])
+      setMemuat(false)
       return
     }
     const ctrl = new AbortController()
     ambilKeranjangApi(cartSession, ctrl.signal)
-      .then(sinkronDariServer)
+      .then((res) => {
+        sinkronDariServer(res)
+        setMemuat(false)
+      })
       .catch((err) => {
-        if (err.name !== 'AbortError') setItems([])
+        if (err.name !== 'AbortError') {
+          setItems([])
+          setMemuat(false)
+        }
       })
     return () => ctrl.abort()
   }, [cartSession, sinkronDariServer])
@@ -196,6 +204,7 @@ export function KeranjangProvider({ children }) {
     <KeranjangContext.Provider
       value={{
         items,
+        memuat,
         cartSession,
         terpilih,
         itemsTerpilih,

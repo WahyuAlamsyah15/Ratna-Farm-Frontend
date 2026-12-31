@@ -25,9 +25,8 @@ const faqs = [
   {
     q: 'Bagaimana mekanisme pembayaran untuk mitra bisnis rutin?',
     poin: [
-      'Pembayaran Instan & Transfer (Non-Tunai): Mendukung pembayaran cepat via QRIS Dinamis serta Transfer Bank / Virtual Account (BCA & Mandiri) untuk verifikasi otomatis saat checkout.',
-      'Tunai / COD (Khusus Self-Pickup): Pembayaran langsung di tempat saat melakukan pengambilan mandiri di lokasi kolam Bioflok Ratna Farm.',
-      'Sistem Invoice / Tempo (Khusus Mitra Resto Rutin): Untuk restoran atau mitra B2B yang sudah terverifikasi dan memiliki kontrak kerja sama pasokan rutin, kami menyediakan sistem penagihan berbasis invoice/tempo bulanan atau mingguan sesuai kesepakatan.',
+      'Pembayaran QRIS Dinamis (Website): Pemesanan langsung lewat website diproses menggunakan QRIS dengan verifikasi pembayaran otomatis.',
+      'Sistem Invoice / Tempo (Khusus Mitra B2B): Untuk restoran, katering, atau reseller yang sudah terverifikasi dan memiliki kontrak pasokan rutin bersama admin, tersedia skema penagihan berbasis invoice/tempo sesuai kesepakatan.',
     ],
   },
 ]

@@ -5,32 +5,101 @@ import { useAuth } from '../context/AuthContext'
 import { kirimOtpLupaPasswordApi, pakaiApi, resetPasswordApi } from '../utils/api'
 import Field, { inputClass } from '../components/Checkout/Field'
 
+const KUNCI_DRAF_RESET = 'ratna-farm-reset-draf'
+const TTL_DRAF_MS = 15 * 60 * 1000
+
 function formatDetik(detik) {
   const m = String(Math.floor(detik / 60)).padStart(2, '0')
   const s = String(detik % 60).padStart(2, '0')
   return `${m}:${s}`
 }
 
+function sisaDetik(until, now) {
+  if (!until) return 0
+  return Math.max(0, Math.ceil((until - now) / 1000))
+}
+
+function bacaDrafReset() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KUNCI_DRAF_RESET))
+    if (!d || typeof d !== 'object') return null
+    if (!d.disimpanPada || Date.now() - Number(d.disimpanPada) > TTL_DRAF_MS) {
+      localStorage.removeItem(KUNCI_DRAF_RESET)
+      return null
+    }
+    return d
+  } catch {
+    return null
+  }
+}
+
+function hapusDrafReset() {
+  try {
+    localStorage.removeItem(KUNCI_DRAF_RESET)
+  } catch {
+    // Abaikan jika penyimpanan browser dinonaktifkan
+  }
+}
+
 export default function LupaPassword() {
   const { pengguna } = useAuth()
   const lokasi = useLocation()
   const navigate = useNavigate()
-  const [email, setEmail] = useState(lokasi.state?.email ?? '')
-  const [tahap, setTahap] = useState('email')
+
+  const [drafAwal] = useState(bacaDrafReset)
+  const [email, setEmail] = useState(() => lokasi.state?.email || drafAwal?.email || '')
+  const [tahap, setTahap] = useState(() =>
+    drafAwal?.tahap === 'reset' && (drafAwal?.expiresUntil || 0) > Date.now() ? 'reset' : 'email',
+  )
   const [otp, setOtp] = useState('')
   const [password, setPassword] = useState('')
   const [ulang, setUlang] = useState('')
-  const [waSamaran, setWaSamaran] = useState('')
-  const [countdown, setCountdown] = useState(0)
+  const [waSamaran, setWaSamaran] = useState(() => drafAwal?.waSamaran || '')
+  const [resendUntil, setResendUntil] = useState(() =>
+    (drafAwal?.resendUntil || 0) > Date.now() ? drafAwal.resendUntil : 0,
+  )
+  const [expiresUntil, setExpiresUntil] = useState(() =>
+    (drafAwal?.expiresUntil || 0) > Date.now() ? drafAwal.expiresUntil : 0,
+  )
+  const [sekarang, setSekarang] = useState(() => Date.now())
+  const [infoOtp, setInfoOtp] = useState('')
   const [galat, setGalat] = useState('')
   const [proses, setProses] = useState(false)
   const [berhasil, setBerhasil] = useState(false)
 
+  const countdown = sisaDetik(resendUntil, sekarang)
+  const otpMasihAktif = sisaDetik(expiresUntil, sekarang) > 0
+
   useEffect(() => {
-    if (countdown <= 0) return undefined
-    const timer = setInterval(() => setCountdown((s) => (s > 1 ? s - 1 : 0)), 1000)
-    return () => clearInterval(timer)
-  }, [countdown])
+    if (berhasil) return
+    if (!email.trim() && !otpMasihAktif) return
+    try {
+      localStorage.setItem(
+        KUNCI_DRAF_RESET,
+        JSON.stringify({
+          disimpanPada: Date.now(),
+          email,
+          tahap,
+          waSamaran,
+          resendUntil,
+          expiresUntil,
+        }),
+      )
+    } catch {
+      // Abaikan jika penyimpanan browser dinonaktifkan
+    }
+  }, [berhasil, email, tahap, waSamaran, resendUntil, expiresUntil, otpMasihAktif])
+
+  useEffect(() => {
+    if (countdown <= 0 && !otpMasihAktif) return undefined
+    const perbarui = () => setSekarang(Date.now())
+    const timer = setInterval(perbarui, 1000)
+    document.addEventListener('visibilitychange', perbarui)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', perbarui)
+    }
+  }, [countdown, otpMasihAktif])
 
   if (pengguna) return <Navigate to="/" replace />
 
@@ -43,14 +112,27 @@ export default function LupaPassword() {
     }
     setProses(true)
     setGalat('')
+    setInfoOtp('')
     try {
       const data = await kirimOtpLupaPasswordApi(email.trim().toLowerCase())
+      const now = Date.now()
       setWaSamaran(data?.no_whatsapp_samaran || '')
-      setCountdown(data?.resend_after_seconds ?? 300)
+      setResendUntil(now + Number(data?.resend_after_seconds ?? 300) * 1000)
+      setExpiresUntil(now + Number(data?.expires_in_seconds ?? 300) * 1000)
+      setSekarang(now)
       setOtp('')
       setTahap('reset')
     } catch (err) {
-      if (err.data?.retry_after_seconds) setCountdown(err.data.retry_after_seconds)
+      if (err.data?.retry_after_seconds && err.data?.otp_active) {
+        const now = Date.now()
+        const until = now + Number(err.data.retry_after_seconds) * 1000
+        setResendUntil(until)
+        setExpiresUntil((prev) => Math.max(prev, until))
+        setSekarang(now)
+        setInfoOtp('Kode OTP sebelumnya masih berlaku — langsung tempel 6 digit kode dari WhatsApp Anda.')
+        setTahap('reset')
+        return
+      }
       setGalat(err.message || 'Gagal mengirim kode OTP.')
     } finally {
       setProses(false)
@@ -76,6 +158,7 @@ export default function LupaPassword() {
         otp,
         password,
       })
+      hapusDrafReset()
       setBerhasil(true)
       setTimeout(() => {
         navigate('/masuk', {
@@ -139,12 +222,27 @@ export default function LupaPassword() {
             >
               {proses ? 'Mengirim kode OTP...' : 'Kirim Kode OTP ke WhatsApp'}
             </button>
+
+            {otpMasihAktif && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGalat('')
+                  setTahap('reset')
+                }}
+                className="w-full cursor-pointer text-center font-jakarta text-xs font-bold text-pelorous hover:underline"
+              >
+                Sudah punya kode OTP? Lanjut atur password baru
+              </button>
+            )}
           </form>
         ) : (
           <form onSubmit={simpanPassword} className="mt-6 space-y-4">
             <div className="rounded-2xl bg-zumthor/70 px-4 py-3 text-center font-inter text-xs text-zodiac">
               Kode OTP dikirim ke WhatsApp <strong className="font-bold">{waSamaran || 'terdaftar'}</strong>
-              <p className="mt-0.5 text-[11px] text-mako">Berlaku selama 5 menit.</p>
+              <p className="mt-0.5 text-[11px] text-mako">
+                {infoOtp || 'Berlaku selama 5 menit.'}
+              </p>
             </div>
 
             <Field label="Kode OTP (6 digit) *">
@@ -177,6 +275,7 @@ export default function LupaPassword() {
                 }}
                 required
                 minLength={8}
+                maxLength={72}
                 autoComplete="new-password"
                 placeholder="Minimal 8 karakter"
                 className={inputClass}
@@ -193,6 +292,7 @@ export default function LupaPassword() {
                   setGalat('')
                 }}
                 required
+                maxLength={72}
                 autoComplete="new-password"
                 placeholder="Ketik ulang password baru"
                 className={inputClass}

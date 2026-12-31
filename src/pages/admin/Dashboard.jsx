@@ -9,6 +9,14 @@ import {
   ALASAN_ALERT_LABEL, STOK_MENIPIS_KG,
 } from '../../data/adminData'
 import { JudulHalaman, Kartu, KartuAngka, Lencana, Kosong, WadahTabel, th, td } from '../../components/Admin/ui'
+import DaftarPesananMobile from '../../components/Admin/DaftarPesananMobile'
+
+function ringkasPemesan(daftar, fallback) {
+  if (daftar.length === 0) return fallback
+  const nama = daftar.slice(0, 2).map((p) => p.nama_penerima)
+  const sisa = daftar.length - nama.length
+  return sisa > 0 ? `${nama.join(', ')} +${sisa} lainnya` : nama.join(', ')
+}
 
 export default function Dashboard() {
   const { admin } = useAdminAuth()
@@ -19,12 +27,20 @@ export default function Dashboard() {
   const terjual = hitungPenjualan(pesanan)
   const jumlahDi = (dari) => terjual.filter((p) => new Date(p.tanggal) >= dari).reduce((j, p) => j + p.total, 0)
 
-  const siapDiproses = pesanan.filter((p) => p.status_pesanan === 'BARU' && p.status_bayar === 'TERBAYAR').length
-  const menungguBayar = pesanan.filter((p) => p.status_bayar === 'BELUM_DIBAYAR' && p.status_pesanan !== 'DIBATALKAN').length
+  const daftarSiapDiproses = pesanan.filter((p) => p.status_pesanan === 'BARU' && p.status_bayar === 'TERBAYAR')
+  const daftarMenungguBayar = pesanan.filter((p) => p.status_bayar === 'BELUM_DIBAYAR' && p.status_pesanan !== 'DIBATALKAN')
+  const tujuanSiapDiproses =
+    daftarSiapDiproses.length === 1
+      ? `/admin/pesanan/${daftarSiapDiproses[0].id_pesanan}`
+      : '/admin/pesanan?status=BARU&bayar=TERBAYAR'
+  const tujuanMenungguBayar =
+    daftarMenungguBayar.length === 1
+      ? `/admin/pesanan/${daftarMenungguBayar[0].id_pesanan}`
+      : '/admin/pesanan?bayar=BELUM_DIBAYAR&aktif=1'
 
-  // Hanya produk segar yang punya stok sendiri; marinasi ikut stok segar
+  // Hanya produk segar aktif/habis yang punya stok sendiri; produk arsip tidak masuk peringatan stok
   const stokBermasalah = produk
-    .filter((p) => p.varian === 'SEGAR')
+    .filter((p) => p.varian === 'SEGAR' && p.status !== 'DIARSIPKAN')
     .map((p) => ({ ...p, stok: stokTersedia(p) }))
     .filter((p) => p.stok <= STOK_MENIPIS_KG || p.status === 'HABIS')
 
@@ -38,13 +54,27 @@ export default function Dashboard() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KartuAngka ikon={ClipboardCheck} label="Siap diproses" nilai={siapDiproses} catatan="Sudah terbayar, status Baru" warna="bg-pelorous" />
-        <KartuAngka ikon={Hourglass} label="Menunggu pembayaran" nilai={menungguBayar} catatan="Otomatis dari Midtrans" warna="bg-amber-500" />
+        <KartuAngka
+          ikon={ClipboardCheck}
+          label="Siap diproses"
+          nilai={daftarSiapDiproses.length}
+          catatan={ringkasPemesan(daftarSiapDiproses, 'Sudah terbayar, status Baru')}
+          warna="bg-pelorous"
+          to={tujuanSiapDiproses}
+        />
+        <KartuAngka
+          ikon={Hourglass}
+          label="Menunggu pembayaran"
+          nilai={daftarMenungguBayar.length}
+          catatan={ringkasPemesan(daftarMenungguBayar, 'Menunggu bayar / verifikasi QRIS')}
+          warna="bg-amber-500"
+          to={tujuanMenungguBayar}
+        />
         <KartuAngka ikon={Wallet} label="Pendapatan hari ini" nilai={rupiah(jumlahDi(hariIni))} />
         <KartuAngka ikon={TrendingUp} label="Pendapatan bulan ini" nilai={rupiah(jumlahDi(awalBulan))} warna="bg-chateau" />
       </div>
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Kartu
           judul="Pesanan Terbaru"
           aksi={<Link to="/admin/pesanan" className="font-jakarta text-xs font-bold text-pelorous hover:underline">Lihat semua</Link>}
@@ -52,33 +82,39 @@ export default function Dashboard() {
           {pesanan.length === 0 ? (
             <Kosong teks="Belum ada pesanan." />
           ) : (
-            <WadahTabel>
-              <thead>
-                <tr className="border-b border-zumthor">
-                  <th className={th}>ID</th>
-                  <th className={th}>Penerima</th>
-                  <th className={th}>Total</th>
-                  <th className={th}>Bayar</th>
-                  <th className={th}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pesanan.slice(0, 6).map((p) => (
-                  <tr key={p.id_pesanan} className="border-b border-zumthor/60 last:border-0">
-                    <td className={td}>
-                      <Link to={`/admin/pesanan/${p.id_pesanan}`} className="font-bold text-pelorous hover:underline">
-                        #{p.id_pesanan}
-                      </Link>
-                      <p className="text-[10px] text-mako">{tanggalPanjang(p.tanggal)}</p>
-                    </td>
-                    <td className={td}>{p.nama_penerima}</td>
-                    <td className={`${td} font-bold`}>{rupiah(p.total)}</td>
-                    <td className={td}><Lencana tone={NADA_STATUS_BAYAR[p.status_bayar]}>{STATUS_BAYAR_LABEL[p.status_bayar]}</Lencana></td>
-                    <td className={td}><Lencana tone={NADA_STATUS_PESANAN[p.status_pesanan]}>{STATUS_PESANAN_LABEL[p.status_pesanan]}</Lencana></td>
-                  </tr>
-                ))}
-              </tbody>
-            </WadahTabel>
+            <>
+              <DaftarPesananMobile items={pesanan.slice(0, 6)} />
+
+              <div className="hidden md:block">
+                <WadahTabel>
+                  <thead>
+                    <tr className="border-b border-zumthor">
+                      <th className={th}>ID</th>
+                      <th className={th}>Penerima</th>
+                      <th className={th}>Total</th>
+                      <th className={th}>Bayar</th>
+                      <th className={th}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pesanan.slice(0, 6).map((p) => (
+                      <tr key={p.id_pesanan} className="border-b border-zumthor/60 last:border-0">
+                        <td className={td}>
+                          <Link to={`/admin/pesanan/${p.id_pesanan}`} className="font-bold text-pelorous hover:underline">
+                            #{p.id_pesanan}
+                          </Link>
+                          <p className="text-[10px] text-mako">{tanggalPanjang(p.tanggal)}</p>
+                        </td>
+                        <td className={td}>{p.nama_penerima}</td>
+                        <td className={`${td} font-bold`}>{rupiah(p.total)}</td>
+                        <td className={td}><Lencana tone={NADA_STATUS_BAYAR[p.status_bayar]}>{STATUS_BAYAR_LABEL[p.status_bayar]}</Lencana></td>
+                        <td className={td}><Lencana tone={NADA_STATUS_PESANAN[p.status_pesanan]}>{STATUS_PESANAN_LABEL[p.status_pesanan]}</Lencana></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </WadahTabel>
+              </div>
+            </>
           )}
         </Kartu>
 
@@ -117,9 +153,12 @@ export default function Dashboard() {
                 {alertBaru.slice(0, 3).map((a) => (
                   <li key={a.id_alert} className="flex gap-3">
                     <BellRing size={16} className="mt-0.5 shrink-0 text-pelorous" />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-jakarta text-xs font-bold text-zodiac">{a.nama_calon_mitra}</p>
                       <p className="font-inter text-[11px] text-mako">{ALASAN_ALERT_LABEL[a.alasan]}</p>
+                      {a.ringkasan && (
+                        <p className="truncate font-inter text-[11px] text-zodiac/80">{a.ringkasan}</p>
+                      )}
                     </div>
                   </li>
                 ))}

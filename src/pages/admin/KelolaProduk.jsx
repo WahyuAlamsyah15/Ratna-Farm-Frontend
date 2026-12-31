@@ -1,77 +1,14 @@
 import { useRef, useState } from 'react'
-import { Plus, Pencil, Trash2, Link2, X, Upload, Image as ImageIcon } from 'lucide-react'
+import { Plus, Pencil, Trash2, Link2, X, Upload, Image as ImageIcon, Archive, RotateCcw } from 'lucide-react'
 import { useAdmin } from '../../context/AdminContext'
 import { useAdminAuth } from '../../context/AdminAuthContext'
 import { fotoProduk, STOK_MENIPIS_KG } from '../../data/adminData'
 import { pakaiApi, resolveFotoUrl, uploadFotoProdukAdminApi } from '../../utils/api'
+import { formatUkuran, kompresGambarJikaPerlu } from '../../utils/kompresGambar'
 import { rupiah } from '../../utils/format'
 import {
-  JudulHalaman, Kartu, Lencana, Tombol, Isian, Modal, Kosong, WadahTabel, inputAdmin, th, td,
+  JudulHalaman, Kartu, Lencana, Tombol, Isian, Modal, DialogKonfirmasi, Kosong, WadahTabel, inputAdmin, th, td,
 } from '../../components/Admin/ui'
-
-const MAX_UPLOAD_BYTES = 3 * 1024 * 1024
-const TARGET_COMPRESS_BYTES = Math.floor(2.8 * 1024 * 1024)
-const DIRECT_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp'])
-
-function formatUkuran(bytes) {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`
-}
-
-function muatGambar(file) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file)
-    const img = new Image()
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      resolve(img)
-    }
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      reject(new Error('File bukan gambar yang valid.'))
-    }
-    img.src = url
-  })
-}
-
-function canvasKeBlob(canvas, type, quality) {
-  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), type, quality))
-}
-
-async function kompresGambarJikaPerlu(file) {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Pilih file gambar (JPG, PNG, atau WebP).')
-  }
-  if (file.size <= MAX_UPLOAD_BYTES && DIRECT_MIMES.has(file.type)) {
-    return { blob: file, dikompres: false, ukuranAwal: file.size, ukuranAkhir: file.size }
-  }
-
-  const img = await muatGambar(file)
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d')
-  const maxDimensi = [1600, 1200, 900]
-  const kualitasList = [0.84, 0.7, 0.56, 0.42]
-
-  for (const batas of maxDimensi) {
-    const skala = Math.min(1, batas / Math.max(img.naturalWidth || 1, img.naturalHeight || 1))
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * skala))
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * skala))
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-
-    for (const q of kualitasList) {
-      let blob = await canvasKeBlob(canvas, 'image/webp', q)
-      if (!blob || !DIRECT_MIMES.has(blob.type)) {
-        blob = await canvasKeBlob(canvas, 'image/jpeg', q)
-      }
-      if (blob && blob.size <= TARGET_COMPRESS_BYTES) {
-        return { blob, dikompres: true, ukuranAwal: file.size, ukuranAkhir: blob.size }
-      }
-    }
-  }
-  throw new Error('Foto terlalu besar untuk dikompres di bawah 3 MB. Pilih gambar dengan resolusi lebih kecil.')
-}
 
 const KOSONG = {
   nama: '', kategori: 'fresh', varian: 'SEGAR', harga_per_kg: '', foto_url: '', deskripsi: '',
@@ -115,6 +52,7 @@ function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
   const [f, setF] = useState({ ...awal, paket_harga: awal.paket_harga ?? [] })
   const [galat, setGalat] = useState('')
   const [mengunggah, setMengunggah] = useState(false)
+  const [menyimpan, setMenyimpan] = useState(false)
   const [infoUpload, setInfoUpload] = useState('')
   const [tampilUrl, setTampilUrl] = useState(false)
   const fileRef = useRef(null)
@@ -167,8 +105,10 @@ function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
     setF({ ...f, paket_harga: f.paket_harga.filter((_, i) => i !== idx) })
   }
 
-  function kirim(e) {
+  async function kirim(e) {
     e.preventDefault()
+    if (menyimpan || mengunggah) return
+    setGalat('')
     if (f.nama.trim().length < 3) return setGalat('Nama produk minimal 3 karakter.')
     if (!(Number(f.harga_per_kg) > 0)) return setGalat('Harga per kg harus lebih dari 0.')
     if (marinasi && !f.id_produk_sumber) return setGalat('Pilih produk segar sebagai sumber stok marinasi.')
@@ -181,7 +121,13 @@ function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
       if (beratSet.has(key)) return setGalat(`Berat paket ${pk.berat_kg} kg tidak boleh duplikat.`)
       beratSet.add(key)
     }
-    onSimpan({ ...f, nama: f.nama.trim() })
+    setMenyimpan(true)
+    try {
+      const hasil = await onSimpan({ ...f, nama: f.nama.trim() })
+      if (hasil && !hasil.ok) setGalat(hasil.pesan || 'Gagal menyimpan produk.')
+    } finally {
+      setMenyimpan(false)
+    }
   }
 
   return (
@@ -248,9 +194,12 @@ function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
           </button>
         </div>
         {f.paket_harga.length > 0 && (
-          <div className="mt-3 space-y-2">
+          <div className="mt-3 space-y-2.5">
             {f.paket_harga.map((pk, idx) => (
-              <div key={idx} className="grid grid-cols-[110px_90px_minmax(0,1fr)_auto] items-center gap-2">
+              <div
+                key={idx}
+                className="grid grid-cols-2 items-center gap-2 rounded-lg bg-zumthor/40 p-2 sm:grid-cols-[110px_90px_minmax(0,1fr)_auto] sm:bg-transparent sm:p-0"
+              >
                 <select
                   value={pk.jenis}
                   onChange={(e) => ubahPaket(idx, 'jenis', e.target.value)}
@@ -266,25 +215,27 @@ function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
                   step="0.5"
                   value={pk.berat_kg}
                   onChange={(e) => ubahPaket(idx, 'berat_kg', e.target.value)}
-                  placeholder="Berat kg"
+                  placeholder="Berat (kg)"
                   className={inputAdmin}
                 />
-                <input
-                  type="number"
-                  min="1"
-                  value={pk.harga_paket}
-                  onChange={(e) => ubahPaket(idx, 'harga_paket', e.target.value)}
-                  placeholder="Harga paket (Rp)"
-                  className={inputAdmin}
-                />
-                <button
-                  type="button"
-                  onClick={() => hapusPaket(idx)}
-                  aria-label="Hapus paket"
-                  className="rounded-md p-1.5 text-thunderbird hover:bg-thunderbird/10"
-                >
-                  <X size={14} />
-                </button>
+                <div className="col-span-2 flex items-center gap-2 sm:contents">
+                  <input
+                    type="number"
+                    min="1"
+                    value={pk.harga_paket}
+                    onChange={(e) => ubahPaket(idx, 'harga_paket', e.target.value)}
+                    placeholder="Harga paket (Rp)"
+                    className={`${inputAdmin} flex-1`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => hapusPaket(idx)}
+                    aria-label="Hapus paket"
+                    className="shrink-0 rounded-md p-2 text-thunderbird hover:bg-thunderbird/10"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -370,9 +321,9 @@ function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
       </Isian>
 
       <div className="flex justify-end gap-2 pt-2">
-        <Tombol varian="garis" onClick={onTutup}>Batal</Tombol>
-        <Tombol type="submit" disabled={mengunggah}>
-          {mengunggah ? 'Menunggu upload...' : 'Simpan Produk'}
+        <Tombol varian="garis" disabled={menyimpan} onClick={onTutup}>Batal</Tombol>
+        <Tombol type="submit" disabled={mengunggah || menyimpan}>
+          {menyimpan ? 'Menyimpan...' : mengunggah ? 'Menunggu upload...' : 'Simpan Produk'}
         </Tombol>
       </div>
     </form>
@@ -382,15 +333,40 @@ function FormProduk({ awal, produkSegar, adminToken, onSimpan, onTutup }) {
 export default function KelolaProduk() {
   const { produk, stokTersedia, simpanProduk, hapusProduk, ubahStatusProduk, ubahStok } = useAdmin()
   const { token: adminToken } = useAdminAuth()
+  const [tab, setTab] = useState('katalog')
   const [form, setForm] = useState(null)
-  const [pesan, setPesan] = useState('')
+  const [pesan, setPesan] = useState(null)
+  const [targetHapus, setTargetHapus] = useState(null)
+  const [menghapus, setMenghapus] = useState(false)
 
-  const produkSegar = produk.filter((p) => p.varian === 'SEGAR')
+  const produkKatalog = produk.filter((p) => p.status !== 'DIARSIPKAN')
+  const produkArsip = produk.filter((p) => p.status === 'DIARSIPKAN')
+  const produkSegar = produkKatalog.filter((p) => p.varian === 'SEGAR')
 
-  async function hapus(p) {
-    if (!window.confirm(`Hapus produk "${p.nama}"?`)) return
-    const hasil = await hapusProduk(p.id_produk)
-    setPesan(hasil.pesan || '')
+  function tampilPesan(teks, nada = 'galat') {
+    setPesan(teks ? { teks, nada } : null)
+  }
+
+  async function arsipkan(p) {
+    const res = await ubahStatusProduk(p.id_produk, 'DIARSIPKAN')
+    if (res && !res.ok) tampilPesan(res.pesan, 'galat')
+    else tampilPesan(`"${p.nama}" dipindahkan ke Arsip.`, 'info')
+  }
+
+  async function pulihkan(p) {
+    const res = await ubahStatusProduk(p.id_produk, 'AKTIF')
+    if (res && !res.ok) tampilPesan(res.pesan, 'galat')
+    else tampilPesan(`"${p.nama}" dipulihkan ke Katalog.`, 'info')
+  }
+
+  async function konfirmasiHapus() {
+    if (!targetHapus || menghapus) return
+    setMenghapus(true)
+    const hasil = await hapusProduk(targetHapus.id_produk)
+    setMenghapus(false)
+    setTargetHapus(null)
+    if (hasil?.pesan) tampilPesan(hasil.pesan, hasil.ok ? 'info' : 'galat')
+    else tampilPesan('')
   }
 
   return (
@@ -405,101 +381,323 @@ export default function KelolaProduk() {
         }
       />
 
-      {pesan && <p role="alert" className="mb-4 rounded-xl bg-thunderbird/10 px-4 py-3 font-inter text-xs font-medium text-thunderbird">{pesan}</p>}
+      {pesan && (
+        <p
+          role="alert"
+          className={`mb-4 rounded-xl px-4 py-3 font-inter text-xs font-medium ${
+            pesan.nada === 'info'
+              ? 'bg-pelorous/10 text-pelorous'
+              : 'bg-thunderbird/10 text-thunderbird'
+          }`}
+        >
+          {pesan.teks}
+        </p>
+      )}
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex rounded-xl bg-white p-1 shadow-sm ring-1 ring-zumthor"
+          role="tablist"
+          aria-label="Tampilan produk"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'katalog'}
+            onClick={() => setTab('katalog')}
+            className={`cursor-pointer rounded-lg px-4 py-1.5 font-jakarta text-xs font-bold transition ${
+              tab === 'katalog' ? 'bg-zodiac text-white' : 'text-zodiac hover:bg-zumthor'
+            }`}
+          >
+            Katalog ({produkKatalog.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'arsip'}
+            onClick={() => setTab('arsip')}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-1.5 font-jakarta text-xs font-bold transition ${
+              tab === 'arsip' ? 'bg-zodiac text-white' : 'text-zodiac hover:bg-zumthor'
+            }`}
+          >
+            <Archive size={13} />
+            Arsip ({produkArsip.length})
+          </button>
+        </div>
+      </div>
 
       <Kartu>
-        {produk.length === 0 ? (
-          <Kosong teks="Belum ada produk." />
+        {tab === 'arsip' ? (
+          produkArsip.length === 0 ? (
+            <Kosong teks="Belum ada produk yang diarsipkan." />
+          ) : (
+            <>
+              <p className="mb-4 font-inter text-xs text-mako">
+                Produk di arsip disembunyikan dari katalog publik dan peringatan stok, namun riwayat pesanan lama tetap aman.
+              </p>
+
+              <ul className="divide-y divide-zumthor md:hidden">
+                {produkArsip.map((p) => {
+                  const marinasi = p.varian === 'MARINASI'
+                  return (
+                    <li key={p.id_produk} className="space-y-3 py-4 first:pt-0 last:pb-0">
+                      <div className="flex items-start gap-3">
+                        <img src={fotoProduk(p)} alt="" className="h-12 w-12 shrink-0 rounded-lg bg-zumthor object-cover opacity-75 grayscale" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-jakarta text-sm font-bold text-zodiac">{p.nama}</p>
+                            <Lencana tone="abu">Diarsipkan</Lencana>
+                          </div>
+                          <p className="mt-0.5 font-jakarta text-xs font-extrabold text-zodiac">
+                            {rupiah(p.harga_per_kg)} <span className="font-inter font-normal text-mako">/ kg</span>
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            <Lencana tone={marinasi ? 'toska' : 'biru'}>
+                              {marinasi ? `Marinasi · PO ${p.lama_po_hari} hari` : 'Segar'}
+                            </Lencana>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-1.5">
+                        <Tombol varian="garis" onClick={() => pulihkan(p)}>
+                          <RotateCcw size={13} /> Pulihkan
+                        </Tombol>
+                        <Tombol varian="garis" className="!text-thunderbird" aria-label={`Hapus ${p.nama}`} onClick={() => setTargetHapus(p)}>
+                          <Trash2 size={13} />
+                        </Tombol>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+
+              <div className="hidden md:block">
+                <WadahTabel>
+                  <thead>
+                    <tr className="border-b border-zumthor">
+                      <th className={th}>Produk</th>
+                      <th className={th}>Harga / kg</th>
+                      <th className={th}>Status</th>
+                      <th className={`${th} text-right`}>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {produkArsip.map((p) => {
+                      const marinasi = p.varian === 'MARINASI'
+                      return (
+                        <tr key={p.id_produk} className="border-b border-zumthor/60 last:border-0">
+                          <td className={td}>
+                            <div className="flex items-center gap-3">
+                              <img src={fotoProduk(p)} alt="" className="h-11 w-11 shrink-0 rounded-lg bg-zumthor object-cover opacity-75 grayscale" />
+                              <div className="min-w-0">
+                                <p className="font-jakarta text-xs font-bold text-zodiac">{p.nama}</p>
+                                <div className="mt-1 flex flex-wrap gap-1.5">
+                                  <Lencana tone={marinasi ? 'toska' : 'biru'}>
+                                    {marinasi ? `Marinasi · PO ${p.lama_po_hari} hari` : 'Segar'}
+                                  </Lencana>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className={`${td} font-bold`}>{rupiah(p.harga_per_kg)}</td>
+                          <td className={td}><Lencana tone="abu">Diarsipkan</Lencana></td>
+                          <td className={`${td} text-right`}>
+                            <div className="flex justify-end gap-1.5">
+                              <Tombol varian="pelan" onClick={() => pulihkan(p)}>
+                                <RotateCcw size={13} /> Pulihkan
+                              </Tombol>
+                              <Tombol varian="pelan" className="!text-thunderbird" aria-label={`Hapus ${p.nama}`} onClick={() => setTargetHapus(p)}>
+                                <Trash2 size={13} />
+                              </Tombol>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </WadahTabel>
+              </div>
+            </>
+          )
+        ) : produkKatalog.length === 0 ? (
+          <Kosong teks="Belum ada produk di katalog." />
         ) : (
-          <WadahTabel>
-            <thead>
-              <tr className="border-b border-zumthor">
-                <th className={th}>Produk</th>
-                <th className={th}>Harga / kg</th>
-                <th className={th}>Stok</th>
-                <th className={th}>Status</th>
-                <th className={`${th} text-right`}>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {produk.map((p) => {
+          <>
+            <ul className="divide-y divide-zumthor md:hidden">
+              {produkKatalog.map((p) => {
                 const marinasi = p.varian === 'MARINASI'
                 const sumber = produk.find((x) => x.id_produk === p.id_produk_sumber)
                 const stok = stokTersedia(p)
                 const jumlahPaket = (p.paket_harga || []).length
                 return (
-                  <tr key={p.id_produk} className="border-b border-zumthor/60 last:border-0">
-                    <td className={td}>
-                      <div className="flex items-center gap-3">
-                        <img src={fotoProduk(p)} alt="" className="h-11 w-11 shrink-0 rounded-lg bg-zumthor object-cover" />
-                        <div className="min-w-0">
-                          <p className="font-jakarta text-xs font-bold text-zodiac">{p.nama}</p>
-                          <div className="mt-1 flex flex-wrap gap-1.5">
-                            <Lencana tone={marinasi ? 'toska' : 'biru'}>
-                              {marinasi ? `Marinasi · PO ${p.lama_po_hari} hari` : 'Segar'}
+                  <li key={p.id_produk} className="space-y-3 py-4 first:pt-0 last:pb-0">
+                    <div className="flex items-start gap-3">
+                      <img src={fotoProduk(p)} alt="" className="h-12 w-12 shrink-0 rounded-lg bg-zumthor object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-jakarta text-sm font-bold text-zodiac">{p.nama}</p>
+                          <button
+                            onClick={async () => {
+                              const res = await ubahStatusProduk(
+                                p.id_produk,
+                                p.status === 'AKTIF' ? 'HABIS' : 'AKTIF',
+                              )
+                              tampilPesan(res && !res.ok ? res.pesan : '')
+                            }}
+                            aria-label={`Ubah status ${p.nama}`}
+                          >
+                            <Lencana tone={p.status === 'AKTIF' ? 'hijau' : 'merah'}>
+                              {p.status === 'AKTIF' ? 'Aktif' : 'Habis'}
                             </Lencana>
-                            {jumlahPaket > 0 && (
-                              <Lencana tone="abu">{jumlahPaket} paket</Lencana>
-                            )}
-                          </div>
+                          </button>
+                        </div>
+                        <p className="mt-0.5 font-jakarta text-xs font-extrabold text-zodiac">
+                          {rupiah(p.harga_per_kg)} <span className="font-inter font-normal text-mako">/ kg</span>
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <Lencana tone={marinasi ? 'toska' : 'biru'}>
+                            {marinasi ? `Marinasi · PO ${p.lama_po_hari} hari` : 'Segar'}
+                          </Lencana>
+                          {jumlahPaket > 0 && <Lencana tone="abu">{jumlahPaket} paket</Lencana>}
                         </div>
                       </div>
-                    </td>
-                    <td className={`${td} font-bold`}>{rupiah(p.harga_per_kg)}</td>
-                    <td className={td}>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-zumthor/50 px-3 py-2.5">
                       {marinasi ? (
-                        <p className="flex items-start gap-1.5 text-[11px] text-mako">
-                          <Link2 size={13} className="mt-0.5 shrink-0 text-pelorous" />
-                          <span>Ikut stok {sumber?.nama ?? '(sumber dihapus)'}<br /><b className="text-zodiac">{stok} kg</b></span>
+                        <p className="flex items-start gap-1.5 font-inter text-xs text-mako">
+                          <Link2 size={14} className="mt-0.5 shrink-0 text-pelorous" />
+                          <span>Ikut stok {sumber?.nama ?? '(sumber dihapus)'} · <b className="text-zodiac">{stok} kg</b></span>
                         </p>
                       ) : (
-                        <div>
+                        <div className="flex flex-wrap items-center gap-2">
                           <StokInput
                             nilai={p.stok_kg ?? 0}
                             onSimpan={async (kg) => {
                               const res = await ubahStok(p.id_produk, kg)
-                              setPesan(res && !res.ok ? res.pesan : '')
+                              tampilPesan(res && !res.ok ? res.pesan : '')
                               return res
                             }}
                           />
                           {stok <= STOK_MENIPIS_KG && (
-                            <p className={`mt-1 text-[10px] font-bold ${stok === 0 ? 'text-thunderbird' : 'text-amber-600'}`}>
+                            <span className={`font-jakarta text-[10px] font-bold ${stok === 0 ? 'text-thunderbird' : 'text-amber-600'}`}>
                               {stok === 0 ? 'Stok habis' : 'Stok menipis'}
-                            </p>
+                            </span>
                           )}
                         </div>
                       )}
-                    </td>
-                    <td className={td}>
-                      <button
-                        onClick={async () => {
-                          const res = await ubahStatusProduk(
-                            p.id_produk,
-                            p.status === 'AKTIF' ? 'HABIS' : 'AKTIF',
-                          )
-                          setPesan(res && !res.ok ? res.pesan : '')
-                        }}
-                        aria-label={`Ubah status ${p.nama}`}
-                        title="Klik untuk mengubah status"
-                      >
-                        <Lencana tone={p.status === 'AKTIF' ? 'hijau' : 'merah'}>{p.status === 'AKTIF' ? 'Aktif' : 'Habis'}</Lencana>
-                      </button>
-                    </td>
-                    <td className={`${td} text-right`}>
-                      <div className="flex justify-end gap-1.5">
-                        <Tombol varian="pelan" aria-label={`Ubah ${p.nama}`} onClick={() => setForm({ ...p, stok_kg: p.stok_kg ?? '' })}>
-                          <Pencil size={13} />
+                      <div className="ml-auto flex gap-1.5">
+                        <Tombol varian="garis" aria-label={`Ubah ${p.nama}`} onClick={() => setForm({ ...p, stok_kg: p.stok_kg ?? '' })}>
+                          <Pencil size={13} /> Ubah
                         </Tombol>
-                        <Tombol varian="pelan" className="!text-thunderbird" aria-label={`Hapus ${p.nama}`} onClick={() => hapus(p)}>
+                        <Tombol varian="garis" aria-label={`Arsipkan ${p.nama}`} title="Pindahkan ke Arsip" onClick={() => arsipkan(p)}>
+                          <Archive size={13} />
+                        </Tombol>
+                        <Tombol varian="garis" className="!text-thunderbird" aria-label={`Hapus ${p.nama}`} onClick={() => setTargetHapus(p)}>
                           <Trash2 size={13} />
                         </Tombol>
                       </div>
-                    </td>
-                  </tr>
+                    </div>
+                  </li>
                 )
               })}
-            </tbody>
-          </WadahTabel>
+            </ul>
+
+            <div className="hidden md:block">
+              <WadahTabel>
+                <thead>
+                  <tr className="border-b border-zumthor">
+                    <th className={th}>Produk</th>
+                    <th className={th}>Harga / kg</th>
+                    <th className={th}>Stok</th>
+                    <th className={th}>Status</th>
+                    <th className={`${th} text-right`}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {produkKatalog.map((p) => {
+                    const marinasi = p.varian === 'MARINASI'
+                    const sumber = produk.find((x) => x.id_produk === p.id_produk_sumber)
+                    const stok = stokTersedia(p)
+                    const jumlahPaket = (p.paket_harga || []).length
+                    return (
+                      <tr key={p.id_produk} className="border-b border-zumthor/60 last:border-0">
+                        <td className={td}>
+                          <div className="flex items-center gap-3">
+                            <img src={fotoProduk(p)} alt="" className="h-11 w-11 shrink-0 rounded-lg bg-zumthor object-cover" />
+                            <div className="min-w-0">
+                              <p className="font-jakarta text-xs font-bold text-zodiac">{p.nama}</p>
+                              <div className="mt-1 flex flex-wrap gap-1.5">
+                                <Lencana tone={marinasi ? 'toska' : 'biru'}>
+                                  {marinasi ? `Marinasi · PO ${p.lama_po_hari} hari` : 'Segar'}
+                                </Lencana>
+                                {jumlahPaket > 0 && (
+                                  <Lencana tone="abu">{jumlahPaket} paket</Lencana>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className={`${td} font-bold`}>{rupiah(p.harga_per_kg)}</td>
+                        <td className={td}>
+                          {marinasi ? (
+                            <p className="flex items-start gap-1.5 text-[11px] text-mako">
+                              <Link2 size={13} className="mt-0.5 shrink-0 text-pelorous" />
+                              <span>Ikut stok {sumber?.nama ?? '(sumber dihapus)'}<br /><b className="text-zodiac">{stok} kg</b></span>
+                            </p>
+                          ) : (
+                            <div>
+                              <StokInput
+                                nilai={p.stok_kg ?? 0}
+                                onSimpan={async (kg) => {
+                                  const res = await ubahStok(p.id_produk, kg)
+                                  tampilPesan(res && !res.ok ? res.pesan : '')
+                                  return res
+                                }}
+                              />
+                              {stok <= STOK_MENIPIS_KG && (
+                                <p className={`mt-1 text-[10px] font-bold ${stok === 0 ? 'text-thunderbird' : 'text-amber-600'}`}>
+                                  {stok === 0 ? 'Stok habis' : 'Stok menipis'}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td className={td}>
+                          <button
+                            onClick={async () => {
+                              const res = await ubahStatusProduk(
+                                p.id_produk,
+                                p.status === 'AKTIF' ? 'HABIS' : 'AKTIF',
+                              )
+                              tampilPesan(res && !res.ok ? res.pesan : '')
+                            }}
+                            aria-label={`Ubah status ${p.nama}`}
+                            title="Klik untuk mengubah status"
+                          >
+                            <Lencana tone={p.status === 'AKTIF' ? 'hijau' : 'merah'}>{p.status === 'AKTIF' ? 'Aktif' : 'Habis'}</Lencana>
+                          </button>
+                        </td>
+                        <td className={`${td} text-right`}>
+                          <div className="flex justify-end gap-1.5">
+                            <Tombol varian="pelan" aria-label={`Ubah ${p.nama}`} title="Ubah produk" onClick={() => setForm({ ...p, stok_kg: p.stok_kg ?? '' })}>
+                              <Pencil size={13} />
+                            </Tombol>
+                            <Tombol varian="pelan" aria-label={`Arsipkan ${p.nama}`} title="Pindahkan ke Arsip" onClick={() => arsipkan(p)}>
+                              <Archive size={13} />
+                            </Tombol>
+                            <Tombol varian="pelan" className="!text-thunderbird" aria-label={`Hapus ${p.nama}`} title="Hapus produk" onClick={() => setTargetHapus(p)}>
+                              <Trash2 size={13} />
+                            </Tombol>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </WadahTabel>
+            </div>
+          </>
         )}
       </Kartu>
 
@@ -511,16 +709,30 @@ export default function KelolaProduk() {
             adminToken={adminToken}
             onSimpan={async (data) => {
               const hasil = await simpanProduk(data)
-              if (hasil && !hasil.ok) {
-                setPesan(hasil.pesan)
-                return
-              }
+              if (hasil && !hasil.ok) return hasil
               setForm(null)
-              setPesan('')
+              tampilPesan('')
+              return hasil
             }}
             onTutup={() => setForm(null)}
           />
         </Modal>
+      )}
+      {targetHapus && (
+        <DialogKonfirmasi
+          judul="Hapus Produk?"
+          deskripsi="Produk tanpa riwayat pesanan akan dihapus permanen. Jika sudah pernah dipesan, produk otomatis dipindahkan ke tab Arsip (hilang dari katalog, tapi riwayat pesanan tetap aman)."
+          detail={[
+            ['Produk', targetHapus.nama],
+            ['Harga / kg', rupiah(targetHapus.harga_per_kg)],
+            ['Varian', targetHapus.varian === 'MARINASI' ? 'Marinasi (Pre-Order)' : 'Segar'],
+          ]}
+          nada="bahaya"
+          labelKonfirmasi="Ya, Hapus Produk"
+          memproses={menghapus}
+          onKonfirmasi={konfirmasiHapus}
+          onTutup={() => setTargetHapus(null)}
+        />
       )}
     </>
   )

@@ -1,6 +1,6 @@
 // Pita statistik di bawah hero. Dipakai di Beranda, Tentang Bioflok, dan Kemitraan.
 const statsBeranda = [
-  { value: '7', title: 'Kolam Bioflok', desc: 'Aktif & Terintegrasi' },
+  { value: '10', title: 'Kolam Bioflok', desc: 'Aktif & Terintegrasi' },
   { value: 'TIAP MINGGU', title: 'Jadwal Panen', desc: 'Ikan Segar Rutin' },
   { value: '100%', title: 'Bebas Bau Tanah', desc: 'Alami & Daging Gurih' },
 ]

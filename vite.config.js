@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => {
             '/api': {
               target: apiTarget,
               changeOrigin: true,
+              xfwd: true,
             },
           }
         : undefined,

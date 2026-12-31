@@ -37,9 +37,10 @@ function pinTujuan() {
   return el
 }
 
-export default function PetaLokasi({ titik, onPilih }) {
+export default function PetaLokasi({ titik, rute = null, onPilih }) {
   const wadah = useRef(null)
   const peta = useRef(null)
+  const mapboxRef = useRef(null)
   const penanda = useRef(null)
   const onPilihRef = useRef(onPilih)
   const sedangGeser = useRef(false)
@@ -65,6 +66,7 @@ export default function PetaLokasi({ titik, onPilih }) {
     muatMapbox()
       .then((mapboxgl) => {
         if (batal || !wadah.current) return
+        mapboxRef.current = mapboxgl
 
         map = new mapboxgl.Map({
           accessToken: config.mapboxToken,
@@ -148,6 +150,65 @@ export default function PetaLokasi({ titik, onPilih }) {
       penanda.current.remove()
     }
   }, [titik, status])
+
+  // Gambar jalur jalan raya aktual dari Ratna Farm ke titik tujuan
+  useEffect(() => {
+    const map = peta.current
+    const mapboxgl = mapboxRef.current
+    if (!map || !mapboxgl || status !== 'siap') return
+
+    const gambar = () => {
+      const SOURCE_ID = 'rute-pengiriman'
+      const OUTLINE_ID = 'rute-pengiriman-outline'
+      const LINE_ID = 'rute-pengiriman-line'
+      const adaRute = Array.isArray(rute) && rute.length >= 2
+
+      const data = adaRute
+        ? {
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: rute },
+          }
+        : { type: 'FeatureCollection', features: [] }
+
+      const existing = map.getSource(SOURCE_ID)
+      if (existing) {
+        existing.setData(data)
+      } else {
+        map.addSource(SOURCE_ID, { type: 'geojson', data })
+        map.addLayer({
+          id: OUTLINE_ID,
+          type: 'line',
+          source: SOURCE_ID,
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.85 },
+        })
+        map.addLayer({
+          id: LINE_ID,
+          type: 'line',
+          source: SOURCE_ID,
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#3caabd', 'line-width': 4.5 },
+        })
+      }
+
+      if (adaRute && !sedangGeser.current) {
+        const bounds = new mapboxgl.LngLatBounds()
+        for (const coord of rute) bounds.extend(coord)
+        map.fitBounds(bounds, {
+          padding: { top: 56, right: 44, bottom: 44, left: 44 },
+          maxZoom: 15,
+          duration: 500,
+        })
+      }
+    }
+
+    if (map.isStyleLoaded()) {
+      gambar()
+      return undefined
+    }
+    map.once('style.load', gambar)
+    return () => map.off('style.load', gambar)
+  }, [rute, status])
 
   const memuat = status === 'memuat'
   const siap = status === 'siap'

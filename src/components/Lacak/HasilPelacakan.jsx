@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Info, Copy, Check } from 'lucide-react'
 import { useProduk } from '../../context/ProdukContext'
-import { usePesanan } from '../../context/PesananContext'
+import { useAuth } from '../../context/AuthContext'
 import { batalkanPesananApi, pakaiApi } from '../../utils/api'
 import { totalPesanan } from '../../data/pesanan'
 import { rupiah, tanggalPanjang, fmtKg } from '../../utils/format'
@@ -14,13 +14,14 @@ import CatatanPreorder from '../Produk/CatatanPreorder'
 
 export default function HasilPelacakan({ pesanan, onMuatUlang }) {
   const { cariProduk } = useProduk()
-  const { perbaruiPesanan } = usePesanan()
+  const { token: customerToken } = useAuth()
   const [bayar, setBayar] = useState(false)
   const [tersalin, setTersalin] = useState(false)
 
   const {
     kode, dibuat, status, statusBayar, metodeTerima, isPreorder,
     estimasi, estimasiJam, items, ongkir, jam, penerima, qrisUrl, kedaluwarsaPada,
+    buktiTerunggah, modeBayar,
   } = pesanan
 
   const total = totalPesanan(pesanan)
@@ -34,16 +35,23 @@ export default function HasilPelacakan({ pesanan, onMuatUlang }) {
     setTimeout(() => setTersalin(false), 1500)
   }
 
-  function selesaiLunas(data) {
-    perbaruiPesanan(kode, data)
+  function selesaiLunas() {
     onMuatUlang?.()
   }
 
-  async function batalkanDariLacak() {
+  async function batalkanDariLacak(kontakVerifikasi = '') {
     if (pakaiApi) {
-      await batalkanPesananApi(kode, 'Dibatalkan pelanggan dari halaman Lacak Pesanan.').catch(() => {})
+      const kontakKirim =
+        kontakVerifikasi ||
+        (penerima?.whatsapp && !String(penerima.whatsapp).includes('*') ? penerima.whatsapp : '')
+      if (!customerToken && !kontakKirim) {
+        throw new Error('Masukkan nomor WhatsApp pemesan terlebih dahulu untuk membatalkan pesanan.')
+      }
+      await batalkanPesananApi(kode, 'Dibatalkan pelanggan dari halaman Lacak Pesanan.', {
+        noKontak: kontakKirim || undefined,
+        customerToken,
+      })
     }
-    perbaruiPesanan(kode, { status: 'dibatalkan' })
     setBayar(false)
     onMuatUlang?.()
   }
@@ -80,7 +88,13 @@ export default function HasilPelacakan({ pesanan, onMuatUlang }) {
 
       {isPreorder === true && <CatatanPreorder className="mt-4" />}
 
-      {perluBayar && <BannerBayar statusBayar={statusBayar} onBayar={() => setBayar(true)} />}
+      {perluBayar && (
+        <BannerBayar
+          statusBayar={statusBayar}
+          buktiTerunggah={buktiTerunggah}
+          onBayar={() => setBayar(true)}
+        />
+      )}
 
       <p className="mt-6 font-jakarta text-[9px] font-bold uppercase tracking-wide text-mako">
         Detail Hasil Panen (Logistik Berpendingin)
@@ -171,8 +185,11 @@ export default function HasilPelacakan({ pesanan, onMuatUlang }) {
           isPreorder={isPreorder === true}
           metodeTerima={metodeTerima}
           qrisUrl={qrisUrl}
+          modeBayar={modeBayar}
+          buktiTerunggah={buktiTerunggah && statusBayar !== 'gagal'}
           kedaluwarsaPada={kedaluwarsaPada}
           onLunas={selesaiLunas}
+          onBuktiTerkirim={() => onMuatUlang?.()}
           onPantau={() => {
             setBayar(false)
             onMuatUlang?.()

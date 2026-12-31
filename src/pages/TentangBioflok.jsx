@@ -6,7 +6,7 @@ import ProsesKerja from '../components/TentangBioflok/ProsesKerja'
 import CtaBeli from '../components/TentangBioflok/CtaBeli'
 
 const statsBioflok = [
-  { value: '7', title: 'Kolam Terintegrasi' },
+  { value: '10', title: 'Kolam Terintegrasi' },
   { value: '0%', title: 'Endapan Lumpur' },
   { value: '100%', title: 'Organik & Alami' },
   { value: 'TIAP MINGGU', title: 'Panen Bergilir' },

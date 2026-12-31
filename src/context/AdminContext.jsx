@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useAdminAuth } from './AdminAuthContext'
 import { useProduk } from './ProdukContext'
 import {
@@ -9,6 +9,7 @@ import {
   hapusProdukAdminApi,
   ambilPesananAdminApi,
   ubahStatusPesananAdminApi,
+  verifikasiBayarAdminApi,
   ambilFaqAdminApi,
   tambahFaqAdminApi,
   ubahFaqAdminApi,
@@ -46,6 +47,8 @@ export function AdminProvider({ children }) {
   const [produk, setProduk] = useState([])
   const [pesanan, setPesanan] = useState([])
   const [daftarAlert, setDaftarAlert] = useState([])
+  const [alertMasuk, setAlertMasuk] = useState(null)
+  const alertTerlihatRef = useRef(null)
   const [faq, setFaq] = useState([])
   const [memuatAdmin, setMemuatAdmin] = useState(Boolean(pakaiApi && token))
   const [galatMuat, setGalatMuat] = useState(
@@ -81,6 +84,11 @@ export function AdminProvider({ children }) {
       }
       if (alertRes.status === 'fulfilled' && Array.isArray(alertRes.value)) {
         setDaftarAlert(alertRes.value)
+        if (alertTerlihatRef.current === null) {
+          alertTerlihatRef.current = new Set(alertRes.value.map((a) => a.id_alert))
+        } else {
+          for (const a of alertRes.value) alertTerlihatRef.current.add(a.id_alert)
+        }
       } else if (alertRes.status === 'rejected' && alertRes.reason?.name !== 'AbortError') {
         adaGagal = true
       }
@@ -103,6 +111,40 @@ export function AdminProvider({ children }) {
     return () => ctrl.abort()
   }, [muatSemuaAdmin])
 
+  // Cek alert calon mitra baru tiap 20 detik selama tab admin aktif
+  useEffect(() => {
+    if (!pakaiApi || !token) return
+    let aktif = true
+    async function cekAlertBaru() {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const rows = await ambilAlertAdminApi(token)
+        if (!aktif || !Array.isArray(rows)) return
+        setDaftarAlert(rows)
+        if (alertTerlihatRef.current === null) {
+          alertTerlihatRef.current = new Set(rows.map((a) => a.id_alert))
+          return
+        }
+        const terbaru = rows.find(
+          (a) => a.status === 'TERKIRIM' && !alertTerlihatRef.current.has(a.id_alert),
+        )
+        for (const a of rows) alertTerlihatRef.current.add(a.id_alert)
+        if (terbaru) setAlertMasuk(terbaru)
+      } catch {
+        // Polling latar belakang diam saat koneksi putus sementara
+      }
+    }
+    const timer = setInterval(cekAlertBaru, 20_000)
+    document.addEventListener('visibilitychange', cekAlertBaru)
+    return () => {
+      aktif = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', cekAlertBaru)
+    }
+  }, [token])
+
+  const tutupAlertMasuk = useCallback(() => setAlertMasuk(null), [])
+
   function cariPesananAdmin(kode) {
     return pesanan.find((p) => p.id_pesanan === kode)
   }
@@ -121,6 +163,18 @@ export function AdminProvider({ children }) {
       return { ok: true }
     } catch (err) {
       return { ok: false, pesan: err.message || 'Gagal memperbarui status pesanan.' }
+    }
+  }
+
+  async function verifikasiPembayaran(id, statusBayar, catatan = '') {
+    if (!pakaiApi || !token) return ERR_NO_API
+    try {
+      await verifikasiBayarAdminApi(token, id, { statusBayar, catatan })
+      const rows = await ambilPesananAdminApi(token)
+      if (Array.isArray(rows)) setPesanan(rows)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, pesan: err.message || 'Gagal memverifikasi pembayaran.' }
     }
   }
 
@@ -172,8 +226,11 @@ export function AdminProvider({ children }) {
 
   async function hapusProduk(id) {
     if (!pakaiApi || !token) return ERR_NO_API
-    if (produk.some((p) => p.id_produk_sumber === id)) {
-      return { ok: false, pesan: 'Produk ini menjadi sumber stok varian marinasi. Hapus/ubah varian marinasinya dulu.' }
+    if (produk.some((p) => p.id_produk_sumber === id && p.status !== 'DIARSIPKAN')) {
+      return {
+        ok: false,
+        pesan: 'Produk ini masih menjadi sumber stok varian marinasi aktif. Arsipkan atau hapus varian marinasinya dulu.',
+      }
     }
     try {
       const res = await hapusProdukAdminApi(token, id)
@@ -229,6 +286,7 @@ export function AdminProvider({ children }) {
             : a,
         ),
       )
+      setAlertMasuk((cur) => (cur?.id_alert === id ? null : cur))
       return { ok: true }
     } catch (err) {
       return { ok: false, pesan: err.message || 'Gagal memperbarui status alert.' }
@@ -272,9 +330,9 @@ export function AdminProvider({ children }) {
   return (
     <AdminContext.Provider
       value={{
-        pesanan, cariPesananAdmin, ubahStatusPesanan, simulasiNotifikasiMidtrans: () => {},
+        pesanan, cariPesananAdmin, ubahStatusPesanan, verifikasiPembayaran,
         produk, stokTersedia, simpanProduk, hapusProduk, ubahStatusProduk, ubahStok,
-        daftarAlert, tandaiAlertDitindaklanjuti,
+        daftarAlert, tandaiAlertDitindaklanjuti, alertMasuk, tutupAlertMasuk,
         faq, simpanFaq, hapusFaq, ubahAktifFaq,
         memuatAdmin, galatMuat, muatSemuaAdmin,
       }}

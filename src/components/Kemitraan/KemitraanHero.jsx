@@ -34,15 +34,17 @@ export default function KemitraanHero() {
             Daftar Kemitraan
             <ArrowRight size={14} />
           </a>
-          <a
-            href={WA_LINK}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 rounded-lg bg-white px-5 py-2.5 font-jakarta text-xs font-bold text-zodiac hover:bg-zumthor"
-          >
-            <MessageSquareText size={14} className="text-chateau" />
-            Konsultasi via WA
-          </a>
+          {WA_LINK && (
+            <a
+              href={WA_LINK}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-2 rounded-lg bg-white px-5 py-2.5 font-jakarta text-xs font-bold text-zodiac hover:bg-zumthor"
+            >
+              <MessageSquareText size={14} className="text-chateau" />
+              Konsultasi via WA
+            </a>
+          )}
         </div>
       </div>
     </section>

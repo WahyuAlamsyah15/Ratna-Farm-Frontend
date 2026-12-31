@@ -13,6 +13,8 @@ const pakaiProxyDev =
 
 let onAdminUnauthorized = null
 let onCustomerUnauthorized = null
+let onIpBlocked = null
+let lastIpBlock = null
 
 export function setOnUnauthorized(handler) {
   onAdminUnauthorized = handler
@@ -22,9 +24,26 @@ export function setOnCustomerUnauthorized(handler) {
   onCustomerUnauthorized = handler
 }
 
+export function setOnIpBlocked(handler) {
+  onIpBlocked = handler
+  if (handler && lastIpBlock) handler(lastIpBlock)
+}
+
+function laporIpTerblokir(res, json) {
+  if (res.status === 403 && json?.code === 'IP_BLOCKED') {
+    lastIpBlock = {
+      message:
+        json.message ||
+        'Akses dari alamat IP Anda sedang diblokir karena aktivitas mencurigakan.',
+      berakhirPada: json?.data?.berakhir_pada ?? null,
+    }
+    onIpBlocked?.(lastIpBlock)
+  }
+}
+
 export async function panggilApiPenuh(
   path,
-  { method = 'GET', body, token, authScope = 'admin', cartSession, signal } = {},
+  { method = 'GET', body, token, authScope = 'admin', cartSession, orderContact, signal } = {},
 ) {
   if (!API_URL) throw new Error('VITE_API_URL belum diisi di .env')
   const headers = {
@@ -32,6 +51,7 @@ export async function panggilApiPenuh(
     ...(body ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(cartSession ? { 'X-Cart-Session': cartSession } : {}),
+    ...(orderContact ? { 'X-Order-Contact': String(orderContact).trim() } : {}),
   }
   const baseUrl = pakaiProxyDev ? '' : API_URL
   const res = await fetch(`${baseUrl}${path}`, {
@@ -42,6 +62,7 @@ export async function panggilApiPenuh(
   })
   const json = await res.json().catch(() => null)
   if (!res.ok) {
+    laporIpTerblokir(res, json)
     if (res.status === 401 && token) {
       if (authScope === 'customer' && onCustomerUnauthorized) onCustomerUnauthorized()
       else if (authScope === 'admin' && onAdminUnauthorized) onAdminUnauthorized()
@@ -260,6 +281,32 @@ export function ubahStatusPesananAdminApi(token, idPesanan, { statusBaru, catata
   })
 }
 
+export function verifikasiBayarAdminApi(token, idPesanan, { statusBayar, catatan }) {
+  return panggilApi(`/api/admin/orders/${encodeURIComponent(idPesanan)}/payment`, {
+    method: 'PUT',
+    token,
+    body: { status_bayar: statusBayar, catatan: catatan || null },
+  })
+}
+
+export async function ambilGambarPrivatAdminApi(token, pathUrl, signal) {
+  if (!API_URL) throw new Error('VITE_API_URL belum diisi di .env')
+  const url = resolveFotoUrl(pathUrl)
+  const res = await fetch(url, {
+    signal,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  })
+  if (!res.ok) {
+    if (res.status === 401 && token && onAdminUnauthorized) onAdminUnauthorized()
+    const err = new Error(`Gagal memuat foto bukti (${res.status})`)
+    err.status = res.status
+    throw err
+  }
+  return res.blob()
+}
+
 export function ambilLaporanAdminApi(token, periode, signal) {
   return panggilApi(`/api/admin/reports?periode=${encodeURIComponent(periode)}`, {
     token,
@@ -297,6 +344,29 @@ export function ambilAlertAdminApi(token, signal) {
 export function tindakLanjutAlertAdminApi(token, idAlert) {
   return panggilApi(`/api/admin/alerts/${encodeURIComponent(idAlert)}/follow-up`, {
     method: 'PUT',
+    token,
+  })
+}
+
+export function ambilBlokirIpAdminApi(token, signal) {
+  return panggilApi('/api/admin/ip-blocks', { token, signal })
+}
+
+export function blokirIpAdminApi(token, { ip, alasan, durasiMenit }) {
+  return panggilApi('/api/admin/ip-blocks', {
+    method: 'POST',
+    token,
+    body: {
+      ip,
+      alasan: alasan || null,
+      durasi_menit: durasiMenit ?? null,
+    },
+  })
+}
+
+export function bukaBlokirIpAdminApi(token, ip) {
+  return panggilApi(`/api/admin/ip-blocks/${encodeURIComponent(ip)}`, {
+    method: 'DELETE',
     token,
   })
 }
@@ -342,8 +412,21 @@ export async function hitungOngkirApi({ titik, beratKg, metode }, signal) {
     dalamJabodetabek: data.dalam_jabodetabek !== false,
     ongkir: Number(data.ongkir ?? 0),
     jarakKm: data.jarak_km ?? null,
+    sumberJarak: data.sumber_jarak ?? null,
+    rute: Array.isArray(data.rute) ? data.rute : null,
+    estimasiMenit: data.estimasi_menit ?? null,
     keterangan: data.keterangan ?? 'Dihitung server',
   }
+}
+
+export function kirimOtpCheckoutApi({ nama, noKontak }) {
+  return panggilApi('/api/checkout/otp', {
+    method: 'POST',
+    body: {
+      nama_penerima: nama,
+      no_kontak: noKontak,
+    },
+  })
 }
 
 export function checkoutApi(payload, { customerToken, cartSession } = {}) {
@@ -356,9 +439,12 @@ export function checkoutApi(payload, { customerToken, cartSession } = {}) {
   })
 }
 
-export function batalkanPesananApi(kode, catatan) {
+export function batalkanPesananApi(kode, catatan, { noKontak, customerToken } = {}) {
   return panggilApi(`/api/orders/${encodeURIComponent(kode)}/cancel`, {
     method: 'POST',
+    orderContact: noKontak || undefined,
+    token: customerToken || undefined,
+    authScope: 'customer',
     body: catatan ? { catatan } : {},
   })
 }
@@ -368,6 +454,28 @@ export function buatQrisApi(kode, { forceNew = false } = {}) {
     method: 'POST',
     body: { force_new: forceNew },
   })
+}
+
+export async function uploadBuktiBayarApi(kode, blob, noKontak) {
+  if (!API_URL) throw new Error('VITE_API_URL belum diisi di .env')
+  const baseUrl = pakaiProxyDev ? '' : API_URL
+  const res = await fetch(`${baseUrl}/api/payments/${encodeURIComponent(kode)}/proof`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': blob.type || 'application/octet-stream',
+      'X-Order-Contact': String(noKontak || '').trim(),
+    },
+    body: blob,
+  })
+  const json = await res.json().catch(() => null)
+  if (!res.ok) {
+    laporIpTerblokir(res, json)
+    const err = new Error(json?.message ?? `Gagal mengunggah bukti pembayaran (${res.status})`)
+    err.status = res.status
+    throw err
+  }
+  return json?.data ?? json
 }
 
 const STATUS_PESANAN_FE = {
@@ -397,6 +505,8 @@ export function adaptasiPesananDariApi(d) {
     statusBayar: STATUS_BAYAR_FE[d.status_bayar] ?? 'belum_dibayar',
     metodeTerima: diantar ? 'diantar' : 'ambil',
     metodeBayar: 'qris',
+    modeBayar: d.mode_bayar ?? null,
+    buktiTerunggah: Boolean(d.bukti_terunggah),
     isPreorder: Boolean(d.is_preorder),
     qrisUrl: d.qris_url ?? null,
     kedaluwarsaPada: d.kedaluwarsa_pada ?? null,
@@ -463,6 +573,8 @@ export async function cekStatusBayarPenuhApi(kode, signal) {
         : 'menunggu'
   return {
     status,
+    mode: data.mode ?? null,
+    buktiTerunggah: Boolean(data.bukti_terunggah),
     qrisUrl: data.qris_url ?? null,
     kedaluwarsaPada: data.kedaluwarsa_pada ?? null,
     estimasiSiap: data.estimasi_siap ?? null,

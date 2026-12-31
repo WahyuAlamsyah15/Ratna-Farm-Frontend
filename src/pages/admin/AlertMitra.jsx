@@ -10,8 +10,18 @@ const linkWa = (kontak) => `https://wa.me/${kontak.replace(/\D/g, '').replace(/^
 
 function KartuAlert({ a, onTindak }) {
   const [buka, setBuka] = useState(false)
+  const [menyimpan, setMenyimpan] = useState(false)
+  const [galat, setGalat] = useState('')
   const selesai = a.status === 'DITINDAKLANJUTI'
   const Kanal = a.kanal === 'WHATSAPP' ? MessageCircle : Globe
+
+  async function tindak() {
+    setMenyimpan(true)
+    setGalat('')
+    const res = await onTindak(a.id_alert)
+    if (!res?.ok) setGalat(res?.pesan || 'Gagal memperbarui status alert.')
+    setMenyimpan(false)
+  }
 
   return (
     <Kartu>
@@ -33,8 +43,14 @@ function KartuAlert({ a, onTindak }) {
         </div>
       </div>
 
-      <p className="mt-3 font-inter text-sm text-zodiac">{a.ringkasan}</p>
+      <p className="mt-3 break-words font-inter text-sm text-zodiac">{a.ringkasan}</p>
       <p className="mt-1 font-inter text-xs text-mako">Kontak: <b className="text-zodiac">{a.kontak_calon_mitra}</b></p>
+
+      {galat && (
+        <p role="alert" className="mt-3 rounded-lg bg-thunderbird/10 px-3 py-2 font-inter text-xs text-thunderbird">
+          {galat}
+        </p>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <a
@@ -46,8 +62,8 @@ function KartuAlert({ a, onTindak }) {
           <MessageCircle size={14} /> Hubungi via WhatsApp
         </a>
         {!selesai && (
-          <Tombol varian="garis" onClick={() => onTindak(a.id_alert)}>
-            <CircleCheck size={14} /> Tandai Ditindaklanjuti
+          <Tombol varian="garis" disabled={menyimpan} onClick={tindak}>
+            <CircleCheck size={14} /> {menyimpan ? 'Menyimpan...' : 'Tandai Ditindaklanjuti'}
           </Tombol>
         )}
         <button
@@ -91,7 +107,7 @@ export default function AlertMitra() {
     <>
       <JudulHalaman
         judul="Alert Calon Mitra"
-        deskripsi="Alert dikirim chatbot saat pertanyaan tidak terjawab atau calon mitra minta dihubungi. Di sistem asli, alert yang sama juga masuk ke WhatsApp admin."
+        deskripsi="Alert masuk dari chatbot dan formulir pengajuan kemitraan, sekaligus diteruskan ke WhatsApp admin."
       />
 
       <div className="mb-5 flex flex-wrap gap-2">

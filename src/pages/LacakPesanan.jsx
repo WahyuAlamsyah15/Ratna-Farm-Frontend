@@ -22,6 +22,10 @@ export default function LacakPesanan() {
 
   const kode = params.get('kode') ?? ''
   const [nilai, setNilai] = useState(kode ? `#${kode}` : '')
+
+  useEffect(() => {
+    setNilai(kode ? `#${kode}` : '')
+  }, [kode])
   const [pesananApi, setPesananApi] = useState(null)
   const [memuat, setMemuat] = useState(false)
   const [galat, setGalat] = useState('')

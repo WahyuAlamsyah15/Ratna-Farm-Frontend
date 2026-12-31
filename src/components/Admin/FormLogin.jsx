@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 
 export const inputAuth =
-  'w-full rounded-xl bg-white px-4 py-3 font-inter text-sm text-zodiac shadow-sm outline-none ring-1 ring-zumthor placeholder:text-mako/60 focus:ring-2 focus:ring-pelorous'
+  'w-full rounded-xl bg-white px-4 py-3 font-inter text-base text-zodiac shadow-sm outline-none ring-1 ring-zumthor placeholder:text-mako/60 focus:ring-2 focus:ring-pelorous sm:text-sm'
 
 // Pembungkus halaman login / registrasi (dipakai pelanggan dan admin)
 export function AuthKartu({ ikon: Ikon, judul, subjudul, gelap = false, children, bawah }) {
   return (
-    <div className={`flex min-h-[80vh] items-center justify-center px-4 py-10 ${gelap ? 'bg-zodiac' : 'bg-zumthor'}`}>
+    <div className={`flex items-center justify-center px-4 py-10 ${gelap ? 'min-h-dvh bg-zodiac' : 'min-h-[80vh] bg-zumthor'}`}>
       <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl md:p-9">
         <div className="flex flex-col items-center text-center">
           <span className="flex h-14 w-14 items-center justify-center rounded-full bg-zodiac text-white">
@@ -52,7 +52,7 @@ export function KolomSandi({ nilai, onUbah, placeholder = 'Kata sandi', name = '
         type="button"
         aria-label={lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
         onClick={() => setLihat(!lihat)}
-        className="absolute right-3 top-1/2 -translate-y-1/2 text-mako hover:text-zodiac"
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-mako hover:text-zodiac"
       >
         {lihat ? <EyeOff size={18} /> : <Eye size={18} />}
       </button>

@@ -1,7 +1,31 @@
 import { useState } from 'react'
-import { FileText, ChevronDown, Send } from 'lucide-react'
+import { FileText, ChevronDown, Send, CircleCheck, AlertTriangle } from 'lucide-react'
+import { useAuth } from '../../context/AuthContext'
+import { kirimEskalasiBotApi, pakaiApi } from '../../utils/api'
 
-const program = ['Pasokan Resto Rutin', 'Reseller Frozen']
+const program = [
+  'Pasokan Resto Rutin',
+  'Reseller Frozen',
+  'Kemitraan Budidaya Bioflok',
+  'Pasokan Katering / Grosir',
+]
+
+const WA_ID_RE = /^628\d{8,12}$/
+const FORM_AWAL = {
+  nama: '',
+  whatsapp: '',
+  kota: '',
+  program: '',
+  kebutuhan: '',
+  catatan: '',
+}
+
+function normalisasiWa(raw) {
+  let digits = String(raw || '').replace(/\D/g, '')
+  if (digits.startsWith('0')) digits = `62${digits.slice(1)}`
+  else if (digits.startsWith('8')) digits = `62${digits}`
+  return digits
+}
 
 const inputClass =
   'w-full rounded-lg bg-white px-4 py-2.5 font-inter text-xs text-zodiac shadow-md outline-none ring-1 ring-zumthor placeholder:text-mako/70 focus:ring-2 focus:ring-pelorous'
@@ -16,22 +40,73 @@ function Field({ label, className = '', children }) {
 }
 
 export default function FormPengajuan() {
-  const [form, setForm] = useState({
-    nama: '',
-    whatsapp: '',
-    kota: '',
-    program: '',
-    kebutuhan: '',
-    catatan: '',
-  })
+  const { token } = useAuth()
+  const [form, setForm] = useState(FORM_AWAL)
+  const [mengirim, setMengirim] = useState(false)
+  const [galat, setGalat] = useState('')
+  const [sukses, setSukses] = useState('')
 
   function handleChange(e) {
     setForm({ ...form, [e.target.name]: e.target.value })
+    if (galat) setGalat('')
+    if (sukses) setSukses('')
   }
 
-  function handleSubmit(e) {
-    e.preventDefault() 
-    console.log('Pengajuan kemitraan:', form)
+  async function handleSubmit(e) {
+    e.preventDefault()
+    if (mengirim) return
+    if (!pakaiApi) {
+      setGalat('Server backend (VITE_API_URL) belum terkonfigurasi.')
+      return
+    }
+
+    const nama = form.nama.trim()
+    const whatsapp = form.whatsapp.trim()
+    const kota = form.kota.trim()
+    const prog = form.program.trim()
+    const kebutuhan = form.kebutuhan.trim()
+    const catatan = form.catatan.trim()
+
+    if (!nama) return setGalat('Nama lengkap / nama usaha wajib diisi.')
+    if (!WA_ID_RE.test(normalisasiWa(whatsapp))) {
+      return setGalat('Nomor WhatsApp Indonesia tidak valid (contoh: 081234567890).')
+    }
+    if (!kota) return setGalat('Kota / lokasi usaha wajib diisi.')
+    if (!prog) return setGalat('Pilih jenis kemitraan yang diminati.')
+    if (!kebutuhan) return setGalat('Estimasi kebutuhan wajib diisi.')
+
+    const bagian = [
+      '[Pengajuan Kemitraan]',
+      `Program: ${prog}`,
+      `Kota: ${kota}`,
+      `Estimasi: ${kebutuhan}`,
+    ]
+    if (catatan) bagian.push(`Catatan: ${catatan}`)
+    const ringkasan = bagian.join(' | ').slice(0, 1000)
+
+    setMengirim(true)
+    setGalat('')
+    setSukses('')
+    try {
+      await kirimEskalasiBotApi(
+        {
+          kanal: 'WEBSITE',
+          alasan: 'MINTA_DIHUBUNGI',
+          nama,
+          kontak: whatsapp,
+          ringkasan,
+        },
+        token,
+      )
+      setForm(FORM_AWAL)
+      setSukses(
+        'Pengajuan kemitraan berhasil dikirim! Tim admin sudah menerima notifikasi dan akan segera menghubungi Anda via WhatsApp.',
+      )
+    } catch (err) {
+      setGalat(err.message || 'Gagal mengirim pengajuan. Pastikan server aktif lalu coba lagi.')
+    } finally {
+      setMengirim(false)
+    }
   }
 
   return (
@@ -55,6 +130,8 @@ export default function FormPengajuan() {
           <Field label="Nama Lengkap / Nama Usaha">
             <input
               name="nama"
+              required
+              maxLength={100}
               value={form.nama}
               onChange={handleChange}
               placeholder="Contoh: Resto Danau Asri / Bpk. Hendra Gunawan"
@@ -64,7 +141,10 @@ export default function FormPengajuan() {
 
           <Field label="Nomor WhatsApp / HP">
             <input
+              type="tel"
               name="whatsapp"
+              required
+              maxLength={25}
               value={form.whatsapp}
               onChange={handleChange}
               placeholder="Contoh: 0812-XXXX-XXXX"
@@ -75,6 +155,8 @@ export default function FormPengajuan() {
           <Field label="Kota / Lokasi Usaha">
             <input
               name="kota"
+              required
+              maxLength={100}
               value={form.kota}
               onChange={handleChange}
               placeholder="Contoh: Bandung Barat / Cimahi / Jakarta Selatan"
@@ -86,6 +168,7 @@ export default function FormPengajuan() {
             <div className="relative">
               <select
                 name="program"
+                required
                 value={form.program}
                 onChange={handleChange}
                 className={`${inputClass} appearance-none pr-10`}
@@ -108,6 +191,8 @@ export default function FormPengajuan() {
           <Field label="Estimasi Kebutuhan" className="md:col-span-2">
             <input
               name="kebutuhan"
+              required
+              maxLength={150}
               value={form.kebutuhan}
               onChange={handleChange}
               placeholder="Contoh: 50 KG/Minggu atau 2 Kolam Budidaya"
@@ -118,6 +203,7 @@ export default function FormPengajuan() {
           <Field label="Catatan / Deskripsi Singkat Usaha" className="md:col-span-2">
             <textarea
               name="catatan"
+              maxLength={500}
               value={form.catatan}
               onChange={handleChange}
               rows={4}
@@ -126,12 +212,33 @@ export default function FormPengajuan() {
             />
           </Field>
 
+          {galat && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-xl bg-thunderbird/10 px-4 py-3 font-inter text-xs font-medium text-thunderbird md:col-span-2"
+            >
+              <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+              <span>{galat}</span>
+            </p>
+          )}
+
+          {sukses && (
+            <p
+              role="status"
+              className="flex items-start gap-2 rounded-xl bg-chateau/15 px-4 py-3 font-inter text-xs font-medium text-zodiac md:col-span-2"
+            >
+              <CircleCheck size={15} className="mt-0.5 shrink-0 text-chateau" />
+              <span>{sukses}</span>
+            </p>
+          )}
+
           <div className="flex justify-center md:col-span-2">
             <button
               type="submit"
-              className="flex items-center gap-2 rounded-lg bg-zodiac px-6 py-3 font-jakarta text-xs font-bold text-white shadow-lg hover:brightness-125"
+              disabled={mengirim}
+              className="flex cursor-pointer items-center gap-2 rounded-lg bg-zodiac px-6 py-3 font-jakarta text-xs font-bold text-white shadow-lg hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Kirim Pengajuan Kemitraan
+              {mengirim ? 'Mengirim Pengajuan...' : 'Kirim Pengajuan Kemitraan'}
               <Send size={14} />
             </button>
           </div>

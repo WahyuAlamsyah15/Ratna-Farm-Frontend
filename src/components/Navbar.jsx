@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { ShoppingCart, Menu, X } from 'lucide-react'
 import logo from '../assets/logo.png'
 import MenuAkun from './MenuAkun'
+import TombolTema from './TombolTema'
 import { useAuth } from '../context/AuthContext'
 import { useKeranjang } from '../context/KeranjangContext'
 import { fmtKg } from '../utils/format'
@@ -66,7 +67,8 @@ export default function Navbar() {
           ))}
         </ul>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <TombolTema />
           <Link
             to="/keranjang"
             title={jumlahItem > 0 ? `${jumlahItem} item (${fmtKg(totalKg)} kg) di keranjang` : 'Keranjang belanja'}

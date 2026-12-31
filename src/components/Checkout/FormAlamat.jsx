@@ -14,6 +14,9 @@ export default function FormAlamat({
   titik,
   onTitik,
   jarakKm,
+  sumberJarak = null,
+  rute = null,
+  estimasiMenit = null,
   titikWajib,
   diluarWilayah,
   onTutupDiluar,
@@ -276,7 +279,7 @@ export default function FormAlamat({
 
         {/* 2. Peta Mapbox Interaktif + Ringkasan Titik Terpilih */}
         <div className="space-y-2.5">
-          <PetaLokasi titik={titik} onPilih={pilihManual} />
+          <PetaLokasi titik={titik} rute={rute} onPilih={pilihManual} />
 
           {titik ? (
             <div className="flex items-start gap-3 rounded-xl border border-pelorous/30 bg-pelorous/5 px-3.5 py-3">
@@ -287,7 +290,11 @@ export default function FormAlamat({
                     {memuatTitik ? 'Membaca titik peta...' : 'Titik pengantaran terpilih'}
                   </p>
                   <span className="rounded-full bg-white px-2.5 py-0.5 font-jakarta text-[10px] font-bold text-zodiac shadow-xs">
-                    {jarakKm != null ? `± ${fmtKm(jarakKm)} km · Jabodetabek` : 'Menghitung jarak...'}
+                    {jarakKm != null
+                      ? `${sumberJarak === 'mapbox' ? 'Rute jalan' : 'Perkiraan'} · ${fmtKm(jarakKm)} km${
+                          estimasiMenit ? ` (~${estimasiMenit} mnt)` : ''
+                        }`
+                      : 'Menghitung jarak...'}
                   </span>
                 </div>
                 {labelTitik && (

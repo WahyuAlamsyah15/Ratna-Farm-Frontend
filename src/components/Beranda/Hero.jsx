@@ -16,7 +16,7 @@ export default function Hero() {
         <div className="max-w-3xl">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 font-jakarta text-[11px] font-bold text-[#9be7f5] backdrop-blur-xs">
             <Droplet size={12} />
-            7 Kolam Bioflok Terpadu · Jabodetabek
+            10 Kolam Bioflok Terpadu · Jabodetabek
           </span>
 
           <h1 className="mt-4 font-jakarta text-3xl font-extrabold leading-tight text-white sm:text-4xl md:text-6xl">
@@ -26,7 +26,7 @@ export default function Hero() {
           </h1>
 
           <p className="mt-4 max-w-xl font-inter text-sm leading-relaxed text-white/90 sm:text-base">
-            Diberdayakan oleh ekosistem 7 kolam bioflok dengan aerasi mikro 24 jam dan probiotik
+            Diberdayakan oleh ekosistem 10 kolam bioflok dengan aerasi mikro 24 jam dan probiotik
             alami. Daging padat, manis alami, siap kirim langsung dari kolam ke rumah atau dapur usaha Anda.
           </p>
 

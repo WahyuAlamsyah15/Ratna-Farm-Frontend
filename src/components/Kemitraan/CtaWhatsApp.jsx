@@ -17,15 +17,17 @@ export default function CtaWhatsApp() {
         </p>
 
         <div className="mt-7 flex flex-wrap justify-center gap-3">
-          <a
-            href={WA_LINK}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 rounded-lg bg-chateau px-5 py-2.5 font-jakarta text-xs font-bold text-white hover:brightness-110"
-          >
-            <MessageCircle size={15} />
-            Hubungi Kami via WhatsApp
-          </a>
+          {WA_LINK && (
+            <a
+              href={WA_LINK}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-2 rounded-lg bg-chateau px-5 py-2.5 font-jakarta text-xs font-bold text-white hover:brightness-110"
+            >
+              <MessageCircle size={15} />
+              Hubungi Kami via WhatsApp
+            </a>
+          )}
           <a
             href="#formulir"
             className="flex items-center gap-2 rounded-lg bg-white/15 px-5 py-2.5 font-jakarta text-xs font-semibold text-white hover:bg-white/25"

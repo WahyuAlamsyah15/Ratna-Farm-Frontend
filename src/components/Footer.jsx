@@ -29,7 +29,7 @@ const sosmed = [
 
 const quickLinks = [
   'Tentang Kami',
-  '7 Kolam Bioflok',
+  '10 Kolam Bioflok',
   'Nila Segar',
   'Nila Marinasi',
   'Peluang Kemitraan',
@@ -53,7 +53,7 @@ export default function Footer() {
               </div>
             </div>
             <p className="mt-3 max-w-xs font-inter text-[11px] leading-relaxed text-mako">
-              Ratna Farm - Pelopor budidaya perikanan modern dengan sistem 7 kolam bioflok ramah
+              Ratna Farm - Pelopor budidaya perikanan modern dengan sistem 10 kolam bioflok ramah
               lingkungan, menghasilkan ikan nila merah berkualitas premium tanpa bau lumpur.
             </p>
             <div className="mt-4 flex gap-2">
@@ -124,7 +124,7 @@ export default function Footer() {
                 <div>
                   <p className="font-semibold text-zodiac">Lokasi Budidaya</p>
                   <p>
-                    Jalan Trawu Buntu, RT.02/RW.08, Kel. Jatikramat, Kec. Jatiasih, Jawa Barat,
+                    Jalan Travo Buntu, RT.02/RW.08, Kel. Jatikramat, Kec. Jatiasih, Jawa Barat,
                     Bekasi 17421
                   </p>
                 </div>

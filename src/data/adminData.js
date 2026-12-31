@@ -2,6 +2,8 @@ import { daftarProduk } from './produk'
 import { resolveFotoUrl } from '../utils/api'
 
 // ===== Label & warna status (mengikuti enum di class diagram) =====
+export const ALUR_STATUS = ['BARU', 'DIPROSES', 'DIKIRIM_SIAP_DIAMBIL', 'SELESAI']
+
 export const STATUS_PESANAN_LABEL = {
   BARU: 'Baru',
   DIPROSES: 'Diproses',

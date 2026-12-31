@@ -92,6 +92,7 @@ export function AuthProvider({ children }) {
         ok: false,
         galat: err.message || 'Gagal mengirim kode OTP.',
         retryAfter: err.data?.retry_after_seconds ?? null,
+        otpActive: Boolean(err.data?.otp_active),
       }
     }
   }

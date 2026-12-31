@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { useAdminAuth } from '../../context/AdminAuthContext'
+import TombolTema from '../../components/TombolTema'
 import { AuthKartu, Isian, KolomSandi, PesanGalat, inputAuth, tombolUtama } from '../../components/Admin/FormLogin'
 
 // Login admin: username + password. Halaman ini terpisah dari login pelanggan.
@@ -38,9 +39,12 @@ export default function AdminLogin() {
       judul="Login Admin"
       subjudul="Khusus CEO dan staf marketing Ratna Farm."
       bawah={
-        <Link to="/" className="font-inter text-xs font-semibold text-zodiac hover:underline">
-          ← Kembali ke website
-        </Link>
+        <div className="flex items-center justify-between gap-3">
+          <Link to="/" className="font-inter text-xs font-semibold text-zodiac hover:underline">
+            ← Kembali ke website
+          </Link>
+          <TombolTema tampilLabel />
+        </div>
       }
     >
       <form onSubmit={kirim} className="space-y-4">

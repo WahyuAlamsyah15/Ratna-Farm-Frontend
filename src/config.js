@@ -20,5 +20,6 @@ export const config = {
   farmLng: num('VITE_FARM_LNG'),
   qrisMerchant: str('VITE_QRIS_MERCHANT'),
   qrisNmid: str('VITE_QRIS_NMID'),
+  qrisImageUrl: str('VITE_QRIS_IMAGE_URL') || '/qris-statis.png',
   simulasiPembayaran: str('VITE_SIMULASI_PEMBAYARAN') === 'true',
 }

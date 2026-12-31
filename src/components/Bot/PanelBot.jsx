@@ -140,6 +140,11 @@ export default function PanelBot({ buka, onTutup }) {
   const { produk } = useProduk()
   const alur = useRef(null)
   const idPercakapan = useRef(null)
+  const sessionId = useRef(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `web-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  )
   const pertanyaanTerakhir = useRef('')
 
   useEffect(() => {
@@ -159,6 +164,7 @@ export default function PanelBot({ buka, onTutup }) {
       const res = await kirimEskalasiBotApi(
         {
           id_percakapan: idPercakapan.current,
+          session_id: sessionId.current,
           kanal: 'WEBSITE',
           nama: data.nama,
           kontak: data.whatsapp,
@@ -237,7 +243,12 @@ export default function PanelBot({ buka, onTutup }) {
     if (pakaiApi && bukanMenuAngka) {
       try {
         const res = await kirimPesanBotApi(
-          { id_percakapan: idPercakapan.current, kanal: 'WEBSITE', isi: bersih },
+          {
+            id_percakapan: idPercakapan.current,
+            session_id: sessionId.current,
+            kanal: 'WEBSITE',
+            isi: bersih,
+          },
           customerToken,
         )
         if (res?.id_percakapan) idPercakapan.current = res.id_percakapan
@@ -316,7 +327,7 @@ export default function PanelBot({ buka, onTutup }) {
           minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
-          backgroundImage: 'radial-gradient(rgba(16,45,90,0.07) 1px, transparent 1px)',
+          backgroundImage: 'radial-gradient(var(--bot-dot) 1px, transparent 1px)',
           backgroundSize: '14px 14px',
         }}
       >
