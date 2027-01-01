@@ -21,9 +21,19 @@ function TikTokIcon({ size = 16 }) {
 }
 
 const sosmed = [
-  { label: 'Instagram', icon: InstagramIcon, href: '#' },
-  { label: 'TikTok', icon: TikTokIcon, href: '#' },
-  { label: 'Website', icon: Globe, href: '#' },
+  {
+    label: 'Instagram',
+    icon: InstagramIcon,
+    href: 'https://www.instagram.com/ratnaafarm?fqnt=c3hxYjNyNjcyeGhp',
+    external: true,
+  },
+  {
+    label: 'TikTok',
+    icon: TikTokIcon,
+    href: 'https://www.tiktok.com/@ratnafarm?_r=1&_t=ZS-9CiSr2ui4zI',
+    external: true,
+  },
+  { label: 'Website', icon: Globe, href: 'https://www.ratna.farm' },
   { label: 'WhatsApp', icon: MessageCircle, href: WA_LINK || '#', external: Boolean(WA_LINK) },
 ]
 
@@ -116,7 +126,12 @@ export default function Footer() {
                 <Mail size={14} className="mt-0.5 shrink-0 text-pelorous" />
                 <div>
                   <p className="font-semibold text-zodiac">Email Resmi</p>
-                  <p>info@ratnafarm.id</p>
+                  <a
+                    href="mailto:ratnafarm01@gmail.com"
+                    className="hover:text-zodiac hover:underline"
+                  >
+                    ratnafarm01@gmail.com
+                  </a>
                 </div>
               </li>
               <li className="flex gap-2.5">
